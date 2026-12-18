@@ -1,8 +1,9 @@
 
---==================================================
--- NIGHTFALL PANEL v2.0
--- Roblox Studio | LocalScript
---==================================================
+--========================================================
+-- NIGHTFALL PANEL v2.1
+-- LocalScript - StarterPlayerScripts
+-- Para testes na sua propria experiencia Roblox
+--========================================================
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,19 +13,19 @@ local UserInputService = game:GetService("UserInputService")
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
 
--- CONFIGURAÇÕES
+-- CONFIGURACAO
 local CONFIG = {
+    DefaultSpeed = 16,
     Speed = 30,
     MinSpeed = 16,
     MaxSpeed = 100,
-    DefaultWalkSpeed = 16,
     RefreshRate = 1
 }
 
-local COLORS = {
-    Background = Color3.fromRGB(13, 13, 23),
-    Panel = Color3.fromRGB(21, 21, 36),
-    Element = Color3.fromRGB(31, 31, 51),
+local C = {
+    Background = Color3.fromRGB(12, 12, 22),
+    Panel = Color3.fromRGB(22, 22, 38),
+    Element = Color3.fromRGB(34, 34, 55),
     Purple = Color3.fromRGB(135, 75, 255),
     Blue = Color3.fromRGB(65, 115, 255),
     Cyan = Color3.fromRGB(50, 210, 255),
@@ -34,8 +35,7 @@ local COLORS = {
     Gray = Color3.fromRGB(145, 145, 165)
 }
 
--- ESTADOS
-local States = {
+local State = {
     PlayerESP = false,
     TwistedESP = false,
     ItemESP = false,
@@ -45,104 +45,114 @@ local States = {
     Noclip = false
 }
 
+local CurrentSpeed = CONFIG.Speed
+local OriginalSpeed = CONFIG.DefaultSpeed
 local ESPObjects = {}
 local SavedCollisions = {}
-local CurrentSpeed = CONFIG.Speed
-local LastRefresh = 0
+local LastFarmUpdate = 0
 
--- LIMPAR INTERFACE ANTIGA
+-- LIMPAR PAINEL ANTIGO
 local old = PlayerGui:FindFirstChild("NightfallPanel")
 if old then
     old:Destroy()
 end
 
---==================================================
--- INTERFACE
---==================================================
+--========================================================
+-- FUNCOES DE INTERFACE
+--========================================================
 
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "NightfallPanel"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.Parent = PlayerGui
+local function create(class, properties, parent)
+    local object = Instance.new(class)
 
-local Main = Instance.new("Frame")
-Main.Name = "Main"
-Main.Size = UDim2.fromOffset(560, 390)
-Main.Position = UDim2.new(0.5, -280, 0.5, -195)
-Main.BackgroundColor3 = COLORS.Background
-Main.BorderSizePixel = 0
-Main.Parent = ScreenGui
+    for property, value in pairs(properties) do
+        object[property] = value
+    end
 
-local MainCorner = Instance.new("UICorner")
-MainCorner.CornerRadius = UDim.new(0, 12)
-MainCorner.Parent = Main
+    object.Parent = parent
+    return object
+end
 
-local MainStroke = Instance.new("UIStroke")
-MainStroke.Color = COLORS.Purple
-MainStroke.Thickness = 1.5
-MainStroke.Parent = Main
+local function corner(object, radius)
+    create("UICorner", {
+        CornerRadius = UDim.new(0, radius)
+    }, object)
+end
 
-local TopBar = Instance.new("Frame")
-TopBar.Size = UDim2.new(1, 0, 0, 55)
-TopBar.BackgroundColor3 = COLORS.Panel
-TopBar.BorderSizePixel = 0
-TopBar.Parent = Main
+local Screen = create("ScreenGui", {
+    Name = "NightfallPanel",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true
+}, PlayerGui)
 
-local TopCorner = Instance.new("UICorner")
-TopCorner.CornerRadius = UDim.new(0, 12)
-TopCorner.Parent = TopBar
+local Main = create("Frame", {
+    Name = "Main",
+    Size = UDim2.fromOffset(560, 410),
+    Position = UDim2.new(0.5, -280, 0.5, -205),
+    BackgroundColor3 = C.Background,
+    BorderSizePixel = 0
+}, Screen)
 
-local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -100, 1, 0)
-Title.Position = UDim2.fromOffset(18, 0)
-Title.BackgroundTransparency = 1
-Title.Text = "NIGHTFALL PANEL"
-Title.TextColor3 = COLORS.White
-Title.TextSize = 20
-Title.Font = Enum.Font.GothamBold
-Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Parent = TopBar
+corner(Main, 12)
 
-local Subtitle = Instance.new("TextLabel")
-Subtitle.Size = UDim2.new(1, -20, 0, 18)
-Subtitle.Position = UDim2.fromOffset(19, 35)
-Subtitle.BackgroundTransparency = 1
-Subtitle.Text = "ADVANCED GAME CONTROL"
-Subtitle.TextColor3 = COLORS.Cyan
-Subtitle.TextSize = 9
-Subtitle.Font = Enum.Font.GothamBold
-Subtitle.TextXAlignment = Enum.TextXAlignment.Left
-Subtitle.Parent = TopBar
+create("UIStroke", {
+    Color = C.Purple,
+    Thickness = 1.5
+}, Main)
 
-local Minimize = Instance.new("TextButton")
-Minimize.Size = UDim2.fromOffset(35, 30)
-Minimize.Position = UDim2.new(1, -45, 0, 12)
-Minimize.BackgroundColor3 = COLORS.Element
-Minimize.Text = "—"
-Minimize.TextColor3 = COLORS.White
-Minimize.TextSize = 18
-Minimize.Font = Enum.Font.GothamBold
-Minimize.Parent = TopBar
+local Top = create("Frame", {
+    Size = UDim2.new(1, 0, 0, 58),
+    BackgroundColor3 = C.Panel,
+    BorderSizePixel = 0
+}, Main)
 
-local MinCorner = Instance.new("UICorner")
-MinCorner.CornerRadius = UDim.new(0, 7)
-MinCorner.Parent = Minimize
+corner(Top, 12)
 
-local Reopen = Instance.new("TextButton")
-Reopen.Size = UDim2.fromOffset(125, 40)
-Reopen.Position = UDim2.new(0, 15, 0.5, -20)
-Reopen.BackgroundColor3 = COLORS.Purple
-Reopen.Text = "NIGHTFALL"
-Reopen.TextColor3 = COLORS.White
-Reopen.TextSize = 13
-Reopen.Font = Enum.Font.GothamBold
-Reopen.Visible = false
-Reopen.Parent = ScreenGui
+create("TextLabel", {
+    Size = UDim2.new(1, -100, 0, 30),
+    Position = UDim2.fromOffset(18, 7),
+    BackgroundTransparency = 1,
+    Text = "NIGHTFALL PANEL",
+    TextColor3 = C.White,
+    TextSize = 20,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, Top)
 
-local ReopenCorner = Instance.new("UICorner")
-ReopenCorner.CornerRadius = UDim.new(0, 9)
-ReopenCorner.Parent = Reopen
+create("TextLabel", {
+    Size = UDim2.new(1, -100, 0, 16),
+    Position = UDim2.fromOffset(19, 35),
+    BackgroundTransparency = 1,
+    Text = "ADVANCED GAME CONTROL",
+    TextColor3 = C.Cyan,
+    TextSize = 9,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, Top)
+
+local Minimize = create("TextButton", {
+    Size = UDim2.fromOffset(35, 30),
+    Position = UDim2.new(1, -45, 0, 13),
+    BackgroundColor3 = C.Element,
+    Text = "—",
+    TextColor3 = C.White,
+    TextSize = 18,
+    Font = Enum.Font.GothamBold
+}, Top)
+
+corner(Minimize, 7)
+
+local Reopen = create("TextButton", {
+    Size = UDim2.fromOffset(125, 40),
+    Position = UDim2.new(0, 15, 0.5, -20),
+    BackgroundColor3 = C.Purple,
+    Text = "NIGHTFALL",
+    TextColor3 = C.White,
+    TextSize = 13,
+    Font = Enum.Font.GothamBold,
+    Visible = false
+}, Screen)
+
+corner(Reopen, 8)
 
 Minimize.MouseButton1Click:Connect(function()
     Main.Visible = false
@@ -154,12 +164,12 @@ Reopen.MouseButton1Click:Connect(function()
     Reopen.Visible = false
 end)
 
--- ARRASTAR INTERFACE
+-- ARRASTAR
 local dragging = false
 local dragStart
 local startPosition
 
-TopBar.InputBegan:Connect(function(input)
+Top.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
     or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
@@ -190,95 +200,96 @@ UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
---==================================================
--- ABAS
---==================================================
+--========================================================
+-- PAGINAS E ABAS
+--========================================================
 
-local Sidebar = Instance.new("Frame")
-Sidebar.Size = UDim2.new(0, 145, 1, -65)
-Sidebar.Position = UDim2.fromOffset(0, 60)
-Sidebar.BackgroundColor3 = COLORS.Panel
-Sidebar.BorderSizePixel = 0
-Sidebar.Parent = Main
+local Sidebar = create("Frame", {
+    Size = UDim2.new(0, 145, 1, -65),
+    Position = UDim2.fromOffset(0, 62),
+    BackgroundColor3 = C.Panel,
+    BorderSizePixel = 0
+}, Main)
 
-local Content = Instance.new("Frame")
-Content.Size = UDim2.new(1, -160, 1, -75)
-Content.Position = UDim2.fromOffset(150, 65)
-Content.BackgroundTransparency = 1
-Content.Parent = Main
+local SideLayout = create("UIListLayout", {
+    Padding = UDim.new(0, 7),
+    SortOrder = Enum.SortOrder.LayoutOrder
+}, Sidebar)
+
+local Content = create("Frame", {
+    Size = UDim2.new(1, -155, 1, -70),
+    Position = UDim2.fromOffset(150, 65),
+    BackgroundTransparency = 1
+}, Main)
 
 local Pages = {}
-local TabButtons = {}
+local Tabs = {}
+local ToggleSetters = {}
 
 local function createPage(name)
-    local page = Instance.new("ScrollingFrame")
-    page.Name = name
-    page.Size = UDim2.fromScale(1, 1)
-    page.BackgroundTransparency = 1
-    page.BorderSizePixel = 0
-    page.ScrollBarThickness = 3
-    page.ScrollBarImageColor3 = COLORS.Purple
-    page.CanvasSize = UDim2.new(0, 0, 0, 0)
-    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    page.Visible = false
-    page.Parent = Content
+    local page = create("ScrollingFrame", {
+        Name = name,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = C.Purple,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Visible = false
+    }, Content)
 
-    local layout = Instance.new("UIListLayout")
-    layout.Padding = UDim.new(0, 9)
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Parent = page
+    create("UIListLayout", {
+        Padding = UDim.new(0, 9),
+        SortOrder = Enum.SortOrder.LayoutOrder
+    }, page)
 
-    local padding = Instance.new("UIPadding")
-    padding.PaddingTop = UDim.new(0, 8)
-    padding.PaddingLeft = UDim.new(0, 8)
-    padding.PaddingRight = UDim.new(0, 8)
-    padding.PaddingBottom = UDim.new(0, 8)
-    padding.Parent = page
+    create("UIPadding", {
+        PaddingTop = UDim.new(0, 8),
+        PaddingLeft = UDim.new(0, 8),
+        PaddingRight = UDim.new(0, 8),
+        PaddingBottom = UDim.new(0, 8)
+    }, page)
 
     Pages[name] = page
     return page
 end
 
+local function openPage(name)
+    for pageName, page in pairs(Pages) do
+        page.Visible = pageName == name
+    end
+
+    for tabName, button in pairs(Tabs) do
+        button.BackgroundColor3 =
+            tabName == name and C.Purple or C.Element
+
+        button.TextColor3 =
+            tabName == name and C.White or C.Gray
+    end
+end
+
 local function createTab(name)
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.new(1, -14, 0, 37)
-    button.Position = UDim2.fromOffset(7, 0)
-    button.BackgroundColor3 = COLORS.Element
-    button.Text = name
-    button.TextColor3 = COLORS.Gray
-    button.TextSize = 11
-    button.Font = Enum.Font.GothamBold
-    button.Parent = Sidebar
+    local button = create("TextButton", {
+        Size = UDim2.new(1, -14, 0, 37),
+        BackgroundColor3 = C.Element,
+        Text = name,
+        TextColor3 = C.Gray,
+        TextSize = 11,
+        Font = Enum.Font.GothamBold
+    }, Sidebar)
 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 7)
-    corner.Parent = button
-
-    TabButtons[name] = button
+    corner(button, 7)
+    Tabs[name] = button
 
     local page = createPage(name)
 
     button.MouseButton1Click:Connect(function()
-        for _, p in pairs(Pages) do
-            p.Visible = false
-        end
-
-        for _, b in pairs(TabButtons) do
-            b.BackgroundColor3 = COLORS.Element
-            b.TextColor3 = COLORS.Gray
-        end
-
-        page.Visible = true
-        button.BackgroundColor3 = COLORS.Purple
-        button.TextColor3 = COLORS.White
+        openPage(name)
     end)
 
     return page
 end
-
-local tabLayout = Instance.new("UIListLayout")
-tabLayout.Padding = UDim.new(0, 7)
-tabLayout.Parent = Sidebar
 
 local HomePage = createTab("HOME")
 local ESPPage = createTab("ESP")
@@ -286,85 +297,105 @@ local FarmPage = createTab("AUTO FARM")
 local MovementPage = createTab("MOVEMENT")
 local SettingsPage = createTab("SETTINGS")
 
-TabButtons.HOME:Activate()
+openPage("HOME")
 
---==================================================
+--========================================================
 -- COMPONENTES
---==================================================
+--========================================================
 
-local ToggleSetters = {}
-
-local function createLabel(parent, text)
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -5, 0, 28)
-    label.BackgroundTransparency = 1
-    label.Text = text
-    label.TextColor3 = COLORS.Cyan
-    label.TextSize = 12
-    label.Font = Enum.Font.GothamBold
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = parent
-    return label
+local function label(parent, text)
+    return create("TextLabel", {
+        Size = UDim2.new(1, -5, 0, 28),
+        BackgroundTransparency = 1,
+        Text = text,
+        TextColor3 = C.Cyan,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left
+    }, parent)
 end
 
-local function createButton(parent, text, callback)
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.new(1, -5, 0, 39)
-    button.BackgroundColor3 = COLORS.Element
-    button.Text = text
-    button.TextColor3 = COLORS.White
-    button.TextSize = 12
-    button.Font = Enum.Font.GothamBold
-    button.Parent = parent
+local function button(parent, text, callback)
+    local b = create("TextButton", {
+        Size = UDim2.new(1, -5, 0, 39),
+        BackgroundColor3 = C.Element,
+        Text = text,
+        TextColor3 = C.White,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold
+    }, parent)
 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 7)
-    corner.Parent = button
-
-    button.MouseButton1Click:Connect(callback)
-    return button
+    corner(b, 7)
+    b.MouseButton1Click:Connect(callback)
+    return b
 end
 
-local function createToggle(parent, name, callback)
+local function toggle(parent, name, callback)
     local active = false
 
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.new(1, -5, 0, 40)
-    button.BackgroundColor3 = COLORS.Red
-    button.TextColor3 = COLORS.White
-    button.TextSize = 12
-    button.Font = Enum.Font.GothamBold
-    button.Parent = parent
+    local b = create("TextButton", {
+        Size = UDim2.new(1, -5, 0, 40),
+        BackgroundColor3 = C.Red,
+        TextColor3 = C.White,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold
+    }, parent)
 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 7)
-    corner.Parent = button
+    corner(b, 7)
 
-    local function update(value, invoke)
+    local function set(value, invoke)
         active = value == true
-        button.Text = name .. "  [" .. (active and "ON" or "OFF") .. "]"
-        button.BackgroundColor3 = active and COLORS.Purple or COLORS.Red
 
-        States[name] = active
+        b.Text = name .. "  [" .. (active and "ON" or "OFF") .. "]"
+        b.BackgroundColor3 = active and C.Purple or C.Red
+
+        State[name] = active
 
         if invoke and callback then
             callback(active)
         end
     end
 
-    button.MouseButton1Click:Connect(function()
-        update(not active, true)
+    b.MouseButton1Click:Connect(function()
+        set(not active, true)
     end)
 
-    update(false, false)
-    ToggleSetters[name] = update
+    set(false, false)
+    ToggleSetters[name] = set
 
-    return button
+    return b
 end
 
---==================================================
+--========================================================
+-- HOME
+--========================================================
+
+label(HomePage, "WELCOME TO NIGHTFALL")
+label(HomePage, "Advanced control panel")
+
+local HomeStatus = label(HomePage, "STATUS: READY")
+local HomeSpeed = label(HomePage, "SPEED: OFF")
+local HomeESP = label(HomePage, "ESP: 0/4 ACTIVE")
+
+button(HomePage, "REFRESH ESP", function()
+    -- Atualizacao realizada pelo ciclo de ESP.
+end)
+
+button(HomePage, "OPEN ESP SETTINGS", function()
+    openPage("ESP")
+end)
+
+button(HomePage, "OPEN MOVEMENT", function()
+    openPage("MOVEMENT")
+end)
+
+button(HomePage, "OPEN AUTO FARM", function()
+    openPage("AUTO FARM")
+end)
+
+--========================================================
 -- ESP
---==================================================
+--========================================================
 
 local function clearESP(target)
     local data = ESPObjects[target]
@@ -381,54 +412,49 @@ local function clearESP(target)
     ESPObjects[target] = nil
 end
 
-local function addESP(target, label, color)
+local function getAdornee(target)
+    if target:IsA("Model") then
+        return target:FindFirstChild("HumanoidRootPart")
+            or target:FindFirstChild("Head")
+            or target.PrimaryPart
+    elseif target:IsA("BasePart") then
+        return target
+    end
+
+    return nil
+end
+
+local function addESP(target, text, color)
     if not target or not target.Parent then return end
     if ESPObjects[target] then return end
 
-    local adornee
+    local adornee = getAdornee(target)
+    if not adornee then return end
 
-    if target:IsA("Model") then
-        adornee = target
-    elseif target:IsA("BasePart") then
-        adornee = target
-    else
-        return
-    end
+    local highlight = create("Highlight", {
+        Adornee = target,
+        FillColor = color,
+        OutlineColor = C.White,
+        FillTransparency = 0.75,
+        DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    }, target)
 
-    local highlight = Instance.new("Highlight")
-    highlight.Adornee = adornee
-    highlight.FillColor = color
-    highlight.OutlineColor = COLORS.White
-    highlight.FillTransparency = 0.75
-    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    highlight.Parent = target
+    local billboard = create("BillboardGui", {
+        Size = UDim2.fromOffset(150, 28),
+        StudsOffset = Vector3.new(0, 3, 0),
+        AlwaysOnTop = true,
+        Adornee = adornee
+    }, PlayerGui)
 
-    local billboard = Instance.new("BillboardGui")
-    billboard.Size = UDim2.fromOffset(150, 28)
-    billboard.StudsOffset = Vector3.new(0, 3, 0)
-    billboard.AlwaysOnTop = true
-
-    if target:IsA("Model") then
-        billboard.Adornee = target:FindFirstChild("Head")
-            or target:FindFirstChild("HumanoidRootPart")
-            or target.PrimaryPart
-    else
-        billboard.Adornee = target
-    end
-
-    billboard.Parent = PlayerGui
-
-    if billboard.Adornee then
-        local text = Instance.new("TextLabel")
-        text.Size = UDim2.fromScale(1, 1)
-        text.BackgroundTransparency = 1
-        text.Text = label
-        text.TextColor3 = color
-        text.TextStrokeTransparency = 0
-        text.TextSize = 12
-        text.Font = Enum.Font.GothamBold
-        text.Parent = billboard
-    end
+    create("TextLabel", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = text,
+        TextColor3 = color,
+        TextStrokeTransparency = 0,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold
+    }, billboard)
 
     ESPObjects[target] = {
         Highlight = highlight,
@@ -441,108 +467,55 @@ local function refreshESP()
         clearESP(target)
     end
 
-    if States.PlayerESP then
-        for _, otherPlayer in ipairs(Players:GetPlayers()) do
-            if otherPlayer ~= Player and otherPlayer.Character then
-                addESP(
-                    otherPlayer.Character,
-                    otherPlayer.Name,
-                    COLORS.Cyan
-                )
+    if State.PlayerESP then
+        for _, other in ipairs(Players:GetPlayers()) do
+            if other ~= Player and other.Character then
+                addESP(other.Character, other.Name, C.Cyan)
             end
         end
     end
 
-    local tagGroups = {
+    local groups = {
         {
-            Name = "NightfallTwisted",
+            Tag = "NightfallTwisted",
             State = "TwistedESP",
-            Label = "TWISTED",
-            Color = COLORS.Red
+            Text = "TWISTED",
+            Color = C.Red
         },
         {
-            Name = "NightfallItem",
+            Tag = "NightfallItem",
             State = "ItemESP",
-            Label = "ITEM",
-            Color = COLORS.Green
+            Text = "ITEM",
+            Color = C.Green
         },
         {
-            Name = "NightfallMachine",
+            Tag = "NightfallMachine",
             State = "MachineESP",
-            Label = "MACHINE",
-            Color = COLORS.Blue
+            Text = "MACHINE",
+            Color = C.Blue
         }
     }
 
-    for _, group in ipairs(tagGroups) do
-        if States[group.State] then
-            for _, object in ipairs(
-                CollectionService:GetTagged(group.Name)
-            ) do
-                addESP(object, group.Label, group.Color)
+    for _, group in ipairs(groups) do
+        if State[group.State] then
+            for _, object in ipairs(CollectionService:GetTagged(group.Tag)) do
+                addESP(object, group.Text, group.Color)
             end
         end
     end
 end
 
-Players.PlayerAdded:Connect(function()
-    task.wait(1)
-    refreshESP()
-end)
+toggle(ESPPage, "PlayerESP", refreshESP)
+toggle(ESPPage, "TwistedESP", refreshESP)
+toggle(ESPPage, "ItemESP", refreshESP)
+toggle(ESPPage, "MachineESP", refreshESP)
 
-Players.PlayerRemoving:Connect(function()
-    refreshESP()
-end)
+label(ESPPage, "ESP CONFIGURATION")
+label(ESPPage, "Tags: NightfallTwisted / NightfallItem / NightfallMachine")
 
-CollectionService:GetInstanceAddedSignal("NightfallTwisted"):Connect(refreshESP)
-CollectionService:GetInstanceAddedSignal("NightfallItem"):Connect(refreshESP)
-CollectionService:GetInstanceAddedSignal("NightfallMachine"):Connect(refreshESP)
-
-CollectionService:GetInstanceRemovedSignal("NightfallTwisted"):Connect(refreshESP)
-CollectionService:GetInstanceRemovedSignal("NightfallItem"):Connect(refreshESP)
-CollectionService:GetInstanceRemovedSignal("NightfallMachine"):Connect(refreshESP)
-
---==================================================
--- HOME
---==================================================
-
-createLabel(HomePage, "WELCOME TO NIGHTFALL")
-createLabel(HomePage, "Painel de controle da sua experiência.")
-
-local HomeStatus = createLabel(HomePage, "STATUS: READY")
-local HomeSpeed = createLabel(HomePage, "SPEED: OFF")
-local HomeESP = createLabel(HomePage, "ESP: OFF")
-
-createButton(HomePage, "ATUALIZAR ESP", refreshESP)
-
---==================================================
--- ESP PAGE
---==================================================
-
-createLabel(ESPPage, "ESP CONTROLS")
-
-createToggle(ESPPage, "PlayerESP", function()
-    refreshESP()
-end)
-
-createToggle(ESPPage, "TwistedESP", function()
-    refreshESP()
-end)
-
-createToggle(ESPPage, "ItemESP", function()
-    refreshESP()
-end)
-
-createToggle(ESPPage, "MachineESP", function()
-    refreshESP()
-end)
-
-createLabel(ESPPage, "IMPORTANTE")
-createLabel(ESPPage, "Use as tags NightfallTwisted, NightfallItem e NightfallMachine nos objetos da sua experiência.")
-
---==================================================
+--========================================================
 -- SPEED
---==================================================
+--========================================================
 
 local function getHumanoid()
     local character = Player.Character
@@ -552,7 +525,7 @@ local function getHumanoid()
 end
 
 local function applySpeed()
-    if not States.Speed then return end
+    if not State.Speed then return end
 
     local humanoid = getHumanoid()
     if humanoid then
@@ -561,84 +534,94 @@ local function applySpeed()
 end
 
 local function setSpeed(enabled)
-    States.Speed = enabled
-
     if enabled then
+        local humanoid = getHumanoid()
+        if humanoid then
+            OriginalSpeed = humanoid.WalkSpeed
+        end
+
         applySpeed()
         HomeSpeed.Text = "SPEED: ON (" .. CurrentSpeed .. ")"
     else
         local humanoid = getHumanoid()
         if humanoid then
-            humanoid.WalkSpeed = CONFIG.DefaultWalkSpeed
+            humanoid.WalkSpeed = OriginalSpeed
         end
 
         HomeSpeed.Text = "SPEED: OFF"
     end
 end
 
--- Reaplica continuamente a velocidade enquanto estiver ativada.
-RunService.Heartbeat:Connect(function()
-    if States.Speed then
-        applySpeed()
-    end
-end)
-
-Player.CharacterAdded:Connect(function(character)
-    character:WaitForChild("Humanoid")
-
-    task.wait(0.2)
-
-    if States.Speed then
-        applySpeed()
-    end
-end)
-
-createLabel(MovementPage, "MOVEMENT CONTROLS")
-
-createToggle(MovementPage, "Speed", setSpeed)
-
-local SpeedDisplay = createLabel(
+local SpeedDisplay = label(
     MovementPage,
-    "VELOCIDADE ATUAL: " .. CurrentSpeed
+    "CURRENT SPEED: " .. CurrentSpeed
 )
 
-createButton(MovementPage, "SPEED +5", function()
+toggle(MovementPage, "Speed", setSpeed)
+
+button(MovementPage, "SPEED +5", function()
     CurrentSpeed = math.clamp(
         CurrentSpeed + 5,
         CONFIG.MinSpeed,
         CONFIG.MaxSpeed
     )
 
-    SpeedDisplay.Text = "VELOCIDADE ATUAL: " .. CurrentSpeed
+    SpeedDisplay.Text = "CURRENT SPEED: " .. CurrentSpeed
     applySpeed()
 
-    if States.Speed then
+    if State.Speed then
         HomeSpeed.Text = "SPEED: ON (" .. CurrentSpeed .. ")"
     end
 end)
 
-createButton(MovementPage, "SPEED -5", function()
+button(MovementPage, "SPEED -5", function()
     CurrentSpeed = math.clamp(
         CurrentSpeed - 5,
         CONFIG.MinSpeed,
         CONFIG.MaxSpeed
     )
 
-    SpeedDisplay.Text = "VELOCIDADE ATUAL: " .. CurrentSpeed
+    SpeedDisplay.Text = "CURRENT SPEED: " .. CurrentSpeed
     applySpeed()
 
-    if States.Speed then
+    if State.Speed then
         HomeSpeed.Text = "SPEED: ON (" .. CurrentSpeed .. ")"
     end
 end)
 
---==================================================
+button(MovementPage, "SET SPEED TO 30", function()
+    CurrentSpeed = 30
+    SpeedDisplay.Text = "CURRENT SPEED: 30"
+    applySpeed()
+
+    if State.Speed then
+        HomeSpeed.Text = "SPEED: ON (30)"
+    end
+end)
+
+-- Reaplicar velocidade enquanto estiver ativada.
+RunService.Heartbeat:Connect(function()
+    if State.Speed then
+        applySpeed()
+    end
+end)
+
+Player.CharacterAdded:Connect(function(character)
+    local humanoid = character:WaitForChild("Humanoid")
+
+    OriginalSpeed = humanoid.WalkSpeed
+
+    if State.Speed then
+        task.wait(0.2)
+        applySpeed()
+    end
+end)
+
+--========================================================
 -- NOCLIP
---==================================================
+--========================================================
 
 local function setNoclip(enabled)
-    States.Noclip = enabled
-
     if not enabled then
         for part, original in pairs(SavedCollisions) do
             if part and part.Parent then
@@ -651,7 +634,7 @@ local function setNoclip(enabled)
 end
 
 RunService.Stepped:Connect(function()
-    if not States.Noclip then return end
+    if not State.Noclip then return end
 
     local character = Player.Character
     if not character then return end
@@ -671,13 +654,29 @@ Player.CharacterAdded:Connect(function()
     table.clear(SavedCollisions)
 end)
 
-createToggle(MovementPage, "Noclip", setNoclip)
+toggle(MovementPage, "Noclip", setNoclip)
 
---==================================================
+--========================================================
 -- AUTO FARM
---==================================================
+--========================================================
 
-local FarmStatus = createLabel(FarmPage, "AUTO FARM: OFF")
+local FarmStatus = label(FarmPage, "AUTO FARM: OFF")
+local FarmTarget = label(FarmPage, "TARGET: NONE")
+
+local function getObjectPosition(object)
+    if object:IsA("BasePart") then
+        return object.Position
+    elseif object:IsA("Model") then
+        local part = object.PrimaryPart
+            or object:FindFirstChildWhichIsA("BasePart")
+
+        if part then
+            return part.Position
+        end
+    end
+
+    return nil
+end
 
 local function findNearestObjective()
     local character = Player.Character
@@ -686,35 +685,24 @@ local function findNearestObjective()
     local root = character:FindFirstChild("HumanoidRootPart")
     if not root then return nil end
 
-    local nearest = nil
+    local nearest
     local nearestDistance = math.huge
 
     local targets = {}
 
-    for _, object in ipairs(
-        CollectionService:GetTagged("NightfallItem")
-    ) do
+    for _, object in ipairs(CollectionService:GetTagged("NightfallItem")) do
         table.insert(targets, object)
     end
 
-    for _, object in ipairs(
-        CollectionService:GetTagged("NightfallMachine")
-    ) do
+    for _, object in ipairs(CollectionService:GetTagged("NightfallMachine")) do
         table.insert(targets, object)
     end
 
     for _, object in ipairs(targets) do
-        local part
+        local position = getObjectPosition(object)
 
-        if object:IsA("BasePart") then
-            part = object
-        elseif object:IsA("Model") then
-            part = object.PrimaryPart
-                or object:FindFirstChildWhichIsA("BasePart")
-        end
-
-        if part then
-            local distance = (root.Position - part.Position).Magnitude
+        if position then
+            local distance = (root.Position - position).Magnitude
 
             if distance < nearestDistance then
                 nearestDistance = distance
@@ -726,40 +714,41 @@ local function findNearestObjective()
     return nearest, nearestDistance
 end
 
-createToggle(FarmPage, "AutoFarm", function(enabled)
-    if enabled then
-        FarmStatus.Text = "AUTO FARM: PROCURANDO OBJETIVOS"
-    else
-        FarmStatus.Text = "AUTO FARM: OFF"
+toggle(FarmPage, "AutoFarm", function(enabled)
+    FarmStatus.Text = enabled
+        and "AUTO FARM: SEARCHING"
+        or "AUTO FARM: OFF"
+
+    if not enabled then
+        FarmTarget.Text = "TARGET: NONE"
     end
 end)
 
 RunService.Heartbeat:Connect(function()
-    if not States.AutoFarm then return end
+    if not State.AutoFarm then return end
+    if os.clock() - LastFarmUpdate < CONFIG.RefreshRate then return end
 
-    if os.clock() - LastRefresh < CONFIG.RefreshRate then
-        return
-    end
-
-    LastRefresh = os.clock()
+    LastFarmUpdate = os.clock()
 
     local target, distance = findNearestObjective()
 
     if target then
-        FarmStatus.Text = "ALVO: " .. target.Name
-            .. " | " .. math.floor(distance) .. " studs"
+        FarmTarget.Text = "TARGET: " .. target.Name
+        FarmStatus.Text = "NEAREST OBJECTIVE: "
+            .. math.floor(distance) .. " studs"
     else
-        FarmStatus.Text = "NENHUM OBJETIVO ENCONTRADO"
+        FarmTarget.Text = "TARGET: NONE"
+        FarmStatus.Text = "NO OBJECTIVES FOUND"
     end
 end)
 
---==================================================
+--========================================================
 -- SETTINGS
---==================================================
+--========================================================
 
-createLabel(SettingsPage, "PANEL SETTINGS")
+label(SettingsPage, "PANEL SETTINGS")
 
-createButton(SettingsPage, "DESATIVAR TODOS OS ESP", function()
+button(SettingsPage, "DISABLE ALL ESP", function()
     for _, name in ipairs({
         "PlayerESP",
         "TwistedESP",
@@ -772,26 +761,41 @@ createButton(SettingsPage, "DESATIVAR TODOS OS ESP", function()
     refreshESP()
 end)
 
-createButton(SettingsPage, "RESTAURAR MOVIMENTO", function()
+button(SettingsPage, "RESTORE MOVEMENT", function()
     ToggleSetters.Speed(false, true)
     ToggleSetters.Noclip(false, true)
 end)
 
-createButton(SettingsPage, "REINICIAR INTERFACE", function()
-    Main.Visible = false
-    task.wait(0.2)
-    Main.Visible = true
+button(SettingsPage, "DISABLE AUTO FARM", function()
+    ToggleSetters.AutoFarm(false, true)
 end)
 
-createLabel(SettingsPage, "NIGHTFALL PANEL v2.0")
-createLabel(SettingsPage, "Criado para testes na sua própria experiência.")
+button(SettingsPage, "RESET SPEED", function()
+    CurrentSpeed = CONFIG.Speed
+    SpeedDisplay.Text = "CURRENT SPEED: " .. CurrentSpeed
+    applySpeed()
+end)
 
---==================================================
--- ATUALIZAÇÃO DE STATUS
---==================================================
+label(SettingsPage, "NIGHTFALL PANEL v2.1")
+label(SettingsPage, "Made for your own Roblox experience.")
+
+--========================================================
+-- ATUALIZACAO DOS ESPs
+--========================================================
+
+task.spawn(function()
+    while Screen.Parent do
+        refreshESP()
+        task.wait(1)
+    end
+end)
+
+--========================================================
+-- STATUS HOME
+--========================================================
 
 RunService.Heartbeat:Connect(function()
-    local enabledESP = 0
+    local count = 0
 
     for _, name in ipairs({
         "PlayerESP",
@@ -799,30 +803,18 @@ RunService.Heartbeat:Connect(function()
         "ItemESP",
         "MachineESP"
     }) do
-        if States[name] then
-            enabledESP += 1
+        if State[name] then
+            count += 1
         end
     end
 
-    HomeESP.Text = "ESP ATIVOS: " .. enabledESP .. "/4"
+    HomeESP.Text = "ESP ACTIVE: " .. count .. "/4"
 
-    if States.Speed then
-        HomeSpeed.Text = "SPEED: ON (" .. CurrentSpeed .. ")"
-    end
-
-    if States.AutoFarm then
+    if State.AutoFarm then
         HomeStatus.Text = "STATUS: AUTO FARM ON"
     else
         HomeStatus.Text = "STATUS: READY"
     end
 end)
 
---==================================================
--- INICIALIZAÇÃO
---==================================================
-
-Pages.HOME.Visible = true
-TabButtons.HOME.BackgroundColor3 = COLORS.Purple
-TabButtons.HOME.TextColor3 = COLORS.White
-
-print("[NIGHTFALL PANEL] v2.0 carregado!")
+print("[NIGHTFALL PANEL] v2.1 loaded successfully!")
