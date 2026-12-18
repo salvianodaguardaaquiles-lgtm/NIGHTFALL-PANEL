@@ -1,840 +1,925 @@
---[[
-    NIGHTFALL PANEL v1.0.0
-    Executor: Delta (Android/iOS)
-    Jogo: Dandy's World (sua cópia)
-    Tudo em um único script. Cola no Delta e executa.
---]]
 
--- ========== BOOT GUARD ==========
-if not game:IsLoaded() then game.Loaded:Wait() end
-task.wait(0.5)
+--==================================================
+-- NIGHTFALL PANEL v1.1
+-- Roblox Studio | Luau | LocalScript
+--==================================================
 
-local Players            = game:GetService("Players")
-local RunService         = game:GetService("RunService")
-local TweenService       = game:GetService("TweenService")
-local UserInputService   = game:GetService("UserInputService")
-local Workspace          = game:GetService("Workspace")
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
 
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui   = LocalPlayer:WaitForChild("PlayerGui")
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
 
--- ========== GUI PARENT SEGURO (Delta mobile) ==========
-local function getSafeParent()
-    local ok, res = pcall(function() return gethui() end)
-    if ok and res then return res end
-    local ok2, res2 = pcall(function() return game:GetService("CoreGui") end)
-    if ok2 and res2 then return res2 end
-    return PlayerGui
-end
-local GUI_PARENT = getSafeParent()
+-- CONFIG
+local Config = {
+    Version = "1.1",
+    DefaultSpeed = 16,
+    MinSpeed = 8,
+    MaxSpeed = 32,
+    RefreshRate = 0.5,
 
--- ========== TEMA ==========
-local THEME = {
-    bg        = Color3.fromRGB(12, 10, 22),
-    panel     = Color3.fromRGB(20, 16, 36),
-    panel2    = Color3.fromRGB(28, 22, 48),
-    purple    = Color3.fromRGB(140, 80, 255),
-    blue      = Color3.fromRGB(40, 140, 255),
-    cyan      = Color3.fromRGB(0, 210, 230),
-    text      = Color3.fromRGB(230, 225, 255),
-    textDim   = Color3.fromRGB(140, 130, 180),
-    green     = Color3.fromRGB(0, 255, 120),
-    yellow    = Color3.fromRGB(255, 220, 0),
-    red       = Color3.fromRGB(255, 80, 80),
-}
-local VERSION = "1.0.0"
-
--- ========== UTIL ==========
-local function new(class, props, parent)
-    local inst = Instance.new(class)
-    for k, v in pairs(props or {}) do inst[k] = v end
-    if parent then inst.Parent = parent end
-    return inst
-end
-
-local function corner(inst, radius)
-    new("UICorner", {CornerRadius = UDim.new(0, radius or 8)}, inst)
-end
-
-local function stroke(inst, color, thickness)
-    new("UIStroke", {
-        Color = color or THEME.purple,
-        Thickness = thickness or 1,
-        Transparency = 0.4,
-    }, inst)
-end
-
-local function getHRP()
-    local char = LocalPlayer.Character
-    return char and char:FindFirstChild("HumanoidRootPart")
-end
-
-local function getHumanoid()
-    local char = LocalPlayer.Character
-    return char and char:FindFirstChildOfClass("Humanoid")
-end
-
--- ========== ESTADO GLOBAL ==========
-local State = {
-    esp = {Player = false, Twisted = false, Item = false, Machine = false},
-    farm = false,
-    noclip = false,
-    speed = 16,
-}
-
--- ========== TELA DE CARREGAMENTO ==========
-local function buildLoadingScreen()
-    local gui = new("ScreenGui", {
-        Name = "NightfallLoading",
-        IgnoreGuiInset = true,
-        ResetOnSpawn = false,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    }, GUI_PARENT)
-
-    local bg = new("Frame", {
-        Size = UDim2.new(1, 0, 1, 0),
-        BackgroundColor3 = THEME.bg,
-        BorderSizePixel = 0,
-    }, gui)
-
-    local logo = new("TextLabel", {
-        Size = UDim2.new(0, 400, 0, 60),
-        Position = UDim2.new(0.5, -200, 0.35, 0),
-        BackgroundTransparency = 1,
-        Text = "NIGHTFALL PANEL",
-        TextColor3 = THEME.purple,
-        TextSize = 36,
-        Font = Enum.Font.GothamBold,
-        TextTransparency = 1,
-    }, bg)
-
-    local barBg = new("Frame", {
-        Size = UDim2.new(0, 360, 0, 6),
-        Position = UDim2.new(0.5, -180, 0.55, 0),
-        BackgroundColor3 = Color3.fromRGB(30, 25, 50),
-        BorderSizePixel = 0,
-    }, bg)
-    corner(barBg, 999)
-
-    local barFill = new("Frame", {
-        Size = UDim2.new(0, 0, 1, 0),
-        BackgroundColor3 = THEME.cyan,
-        BorderSizePixel = 0,
-    }, barBg)
-    corner(barFill, 999)
-
-    local pct = new("TextLabel", {
-        Size = UDim2.new(0, 100, 0, 24),
-        Position = UDim2.new(0.5, -50, 0.62, 0),
-        BackgroundTransparency = 1,
-        Text = "0%",
-        TextColor3 = THEME.textDim,
-        TextSize = 16,
-        Font = Enum.Font.Gotham,
-    }, bg)
-
-    local status = new("TextLabel", {
-        Size = UDim2.new(0, 400, 0, 24),
-        Position = UDim2.new(0.5, -200, 0.68, 0),
-        BackgroundTransparency = 1,
-        Text = "Initializing Interface...",
-        TextColor3 = THEME.textDim,
-        TextSize = 14,
-        Font = Enum.Font.Gotham,
-    }, bg)
-
-    TweenService:Create(logo, TweenInfo.new(0.8, Enum.EasingStyle.Quad), {TextTransparency = 0}):Play()
-
-    local stages = {
-        {pct = 15,  text = "Initializing Interface...",  delay = 0.30},
-        {pct = 35,  text = "Loading ESP Modules...",     delay = 0.35},
-        {pct = 60,  text = "Loading Farming System...",  delay = 0.35},
-        {pct = 80,  text = "Initializing Movement...",   delay = 0.30},
-        {pct = 100, text = "Loading Complete!",          delay = 0.45},
+    Tags = {
+        Twisted = "NightfallTwisted",
+        Item = "NightfallItem",
+        Machine = "NightfallMachine"
     }
-    for _, s in ipairs(stages) do
-        status.Text = s.text
-        TweenService:Create(barFill, TweenInfo.new(s.delay, Enum.EasingStyle.Quad),
-            {Size = UDim2.new(s.pct / 100, 0, 1, 0)}):Play()
-        pct.Text = s.pct .. "%"
-        task.wait(s.delay)
-    end
-
-    local fade = TweenService:Create(bg, TweenInfo.new(0.6), {BackgroundTransparency = 1})
-    fade:Play()
-    for _, d in ipairs(bg:GetDescendants()) do
-        if d:IsA("TextLabel") then
-            TweenService:Create(d, TweenInfo.new(0.6), {TextTransparency = 1}):Play()
-        elseif d:IsA("Frame") then
-            TweenService:Create(d, TweenInfo.new(0.6), {BackgroundTransparency = 1}):Play()
-        end
-    end
-    fade.Completed:Wait()
-    gui:Destroy()
-end
-
--- ========== ESP MODULE (inline) ==========
-local ESP = {}
-ESP.active = {}
-ESP.colors = {
-    Player  = THEME.cyan,
-    Twisted = THEME.purple,
-    Item    = THEME.yellow,
-    Machine = THEME.green,
 }
 
-function ESP.create(obj, base, kind)
-    if ESP.active[obj] then return end
-    local color = ESP.colors[kind]
+-- COLORS
+local C = {
+    Background = Color3.fromRGB(12, 14, 24),
+    Panel = Color3.fromRGB(22, 25, 40),
+    Secondary = Color3.fromRGB(34, 38, 58),
+    Purple = Color3.fromRGB(145, 85, 255),
+    Cyan = Color3.fromRGB(55, 220, 235),
+    Blue = Color3.fromRGB(65, 130, 255),
+    White = Color3.fromRGB(245, 245, 255),
+    Gray = Color3.fromRGB(155, 160, 185),
+    Green = Color3.fromRGB(65, 220, 140),
+    Red = Color3.fromRGB(255, 75, 100)
+}
 
-    local hl = new("Highlight", {
-        FillColor = color,
-        OutlineColor = color,
-        FillTransparency = 0.6,
-        OutlineTransparency = 0.1,
-        DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+-- CLEANUP
+local previous = PlayerGui:FindFirstChild("NightfallPanel")
+if previous then
+    previous:Destroy()
+end
+
+-- HELPERS
+local function create(class, properties, parent)
+    local obj = Instance.new(class)
+
+    for key, value in pairs(properties) do
+        obj[key] = value
+    end
+
+    obj.Parent = parent
+    return obj
+end
+
+local function round(obj, radius)
+    create("UICorner", {
+        CornerRadius = UDim.new(0, radius or 9)
     }, obj)
-
-    local bb = new("BillboardGui", {
-        Size = UDim2.new(0, 130, 0, 28),
-        StudsOffset = Vector3.new(0, 3, 0),
-        AlwaysOnTop = true,
-    }, base)
-
-    local lbl = new("TextLabel", {
-        Size = UDim2.new(1, 0, 1, 0),
-        BackgroundTransparency = 1,
-        TextColor3 = color,
-        TextScaled = true,
-        Font = Enum.Font.GothamBold,
-        TextStrokeTransparency = 0.3,
-        Text = obj.Name,
-    }, bb)
-
-    ESP.active[obj] = {hl = hl, bb = bb, lbl = lbl, base = base, kind = kind}
 end
 
-function ESP.remove(obj)
-    local d = ESP.active[obj]
-    if not d then return end
-    if d.hl then d.hl:Destroy() end
-    if d.bb then d.bb:Destroy() end
-    ESP.active[obj] = nil
+local function outline(obj, color)
+    create("UIStroke", {
+        Color = color or C.Purple,
+        Transparency = 0.55,
+        Thickness = 1
+    }, obj)
 end
 
-function ESP.clearKind(kind)
-    for obj, d in pairs(ESP.active) do
-        if d.kind == kind then ESP.remove(obj) end
-    end
+local function animate(obj, properties)
+    TweenService:Create(
+        obj,
+        TweenInfo.new(0.2, Enum.EasingStyle.Quart),
+        properties
+    ):Play()
 end
 
-function ESP.update()
-    local hrp = getHRP()
-    if not hrp then return end
-    for obj, d in pairs(ESP.active) do
-        if not obj or not obj.Parent or not d.base or not d.base.Parent then
-            ESP.remove(obj)
-        else
-            local dist = (hrp.Position - d.base.Position).Magnitude
-            d.lbl.Text = obj.Name .. " | " .. math.floor(dist) .. "m"
+-- GUI
+local GUI = create("ScreenGui", {
+    Name = "NightfallPanel",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+}, PlayerGui)
+
+-- LOADING
+local Loading = create("Frame", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = C.Background,
+    BorderSizePixel = 0
+}, GUI)
+
+local LoadingTitle = create("TextLabel", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.42),
+    Size = UDim2.fromOffset(400, 50),
+    BackgroundTransparency = 1,
+    Text = "NIGHTFALL PANEL",
+    TextColor3 = C.White,
+    Font = Enum.Font.GothamBlack,
+    TextSize = 27
+}, Loading)
+
+local LoadingStatus = create("TextLabel", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.52),
+    Size = UDim2.fromOffset(350, 25),
+    BackgroundTransparency = 1,
+    Text = "Initializing Interface...",
+    TextColor3 = C.Cyan,
+    Font = Enum.Font.Gotham,
+    TextSize = 13
+}, Loading)
+
+local BarBack = create("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.59),
+    Size = UDim2.fromOffset(300, 9),
+    BackgroundColor3 = C.Secondary,
+    BorderSizePixel = 0
+}, Loading)
+round(BarBack, 10)
+
+local Bar = create("Frame", {
+    Size = UDim2.fromScale(0, 1),
+    BackgroundColor3 = C.Purple,
+    BorderSizePixel = 0
+}, BarBack)
+round(Bar, 10)
+
+local Percentage = create("TextLabel", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.65),
+    Size = UDim2.fromOffset(100, 25),
+    BackgroundTransparency = 1,
+    Text = "0%",
+    TextColor3 = C.White,
+    Font = Enum.Font.GothamBold,
+    TextSize = 13
+}, Loading)
+
+-- MAIN PANEL
+local Main = create("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(650, 430),
+    BackgroundColor3 = C.Background,
+    BorderSizePixel = 0,
+    Visible = false
+}, GUI)
+
+round(Main, 15)
+outline(Main)
+
+local Header = create("Frame", {
+    Size = UDim2.new(1, 0, 0, 55),
+    BackgroundColor3 = C.Panel,
+    BorderSizePixel = 0
+}, Main)
+round(Header, 15)
+
+create("TextLabel", {
+    Position = UDim2.fromOffset(17, 0),
+    Size = UDim2.new(1, -120, 1, 0),
+    BackgroundTransparency = 1,
+    Text = "NIGHTFALL PANEL",
+    TextColor3 = C.White,
+    Font = Enum.Font.GothamBlack,
+    TextSize = 17,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, Header)
+
+local Minimize = create("TextButton", {
+    Position = UDim2.new(1, -83, 0, 12),
+    Size = UDim2.fromOffset(30, 30),
+    BackgroundColor3 = C.Secondary,
+    Text = "—",
+    TextColor3 = C.White,
+    Font = Enum.Font.GothamBold,
+    TextSize = 18
+}, Header)
+round(Minimize, 8)
+
+local Close = create("TextButton", {
+    Position = UDim2.new(1, -43, 0, 12),
+    Size = UDim2.fromOffset(30, 30),
+    BackgroundColor3 = Color3.fromRGB(100, 35, 55),
+    Text = "X",
+    TextColor3 = C.White,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14
+}, Header)
+round(Close, 8)
+
+local Reopen = create("TextButton", {
+    Position = UDim2.new(0, 15, 0.5, -22),
+    Size = UDim2.fromOffset(145, 44),
+    BackgroundColor3 = C.Purple,
+    Text = "OPEN NIGHTFALL",
+    TextColor3 = C.White,
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+    Visible = false
+}, GUI)
+round(Reopen, 10)
+
+local function hidePanel()
+    Main.Visible = false
+    Reopen.Visible = true
+end
+
+local function showPanel()
+    Main.Visible = true
+    Reopen.Visible = false
+end
+
+Minimize.MouseButton1Click:Connect(hidePanel)
+Close.MouseButton1Click:Connect(hidePanel)
+Reopen.MouseButton1Click:Connect(showPanel)
+
+-- DRAG
+do
+    local dragging = false
+    local dragStart
+    local startPosition
+
+    Header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPosition = Main.Position
         end
-    end
-end
+    end)
 
--- Filtros
-local TWISTED_NAMES = {
-    ["Twisted Dandy"] = true, ["Twisted Sprout"] = true,
-    ["Twisted Goob"] = true, ["Twisted Yatta"] = true,
-    ["Twisted Pebble"] = true, ["Twisted Shelly"] = true,
-    ["Twisted Vee"] = true, ["Twisted Astro"] = true,
-}
-local ITEM_NAMES = {
-    ["Research Capsule"] = true, ["Tape"] = true,
-    ["Medkit"] = true, ["Card"] = true,
-}
+    UIS.InputChanged:Connect(function(input)
+        if dragging and (
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch
+        ) then
+            local delta = input.Position - dragStart
 
-local function isOtherPlayer(obj)
-    if not obj:IsA("Model") then return false end
-    local p = Players:GetPlayerFromCharacter(obj)
-    return p ~= nil and p ~= LocalPlayer
-end
-local function isTwisted(obj)
-    if not obj:IsA("Model") then return false end
-    for n in pairs(TWISTED_NAMES) do
-        if obj.Name:find(n, 1, true) then return true end
-    end
-    return obj.Name:lower():find("twisted") ~= nil
-end
-local function isItem(obj)
-    if not (obj:IsA("Model") or obj:IsA("BasePart")) then return false end
-    for n in pairs(ITEM_NAMES) do
-        if obj.Name:find(n, 1, true) then return true end
-    end
-    return obj:FindFirstChildOfClass("ProximityPrompt") ~= nil
-end
-local function isMachine(obj)
-    if not obj:IsA("Model") then return false end
-    if obj.Name:lower():find("machine") then return true end
-    local p = obj:FindFirstChildOfClass("ProximityPrompt")
-    return p ~= nil and not isItem(obj)
-end
-
-local function scanFor(kind, filter)
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if ESP.active[obj] then continue end
-        if not filter(obj) then continue end
-        local base
-        if obj:IsA("Model") then
-            base = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
-        elseif obj:IsA("BasePart") then
-            base = obj
+            Main.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset + delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset + delta.Y
+            )
         end
-        if base then ESP.create(obj, base, kind) end
-    end
-end
+    end)
 
--- ========== FARM MODULE (inline) ==========
-local Farm = {running = false, done = {}, thread = nil}
-
-local function findNearestPrompt(filterFn)
-    local hrp = getHRP()
-    if not hrp then return nil, math.huge end
-    local best, bestDist = nil, math.huge
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if not obj:IsA("ProximityPrompt") then continue end
-        if not obj.Enabled then continue end
-        if Farm.done[obj] then continue end
-        if filterFn and not filterFn(obj) then continue end
-        local part = obj.Parent
-        if part and part:IsA("BasePart") then
-            local dist = (hrp.Position - part.Position).Magnitude
-            if dist < bestDist then best, bestDist = obj, dist end
-        end
-    end
-    return best, bestDist
-end
-
-local function machineFilter(prompt)
-    local p = prompt.Parent
-    return p and p.Name:lower():find("machine")
-end
-local function itemFilter(prompt)
-    local p = prompt.Parent
-    return p and not p.Name:lower():find("machine")
-end
-
-function Farm.start()
-    if Farm.running then return end
-    Farm.running = true
-    Farm.thread = task.spawn(function()
-        while Farm.running do
-            local hrp = getHRP()
-            if not hrp then task.wait(0.5); continue end
-
-            local prompt, dist = findNearestPrompt(machineFilter)
-            if not prompt then prompt, dist = findNearestPrompt(itemFilter) end
-
-            if prompt and dist < 500 then
-                local origHold = prompt.HoldDuration
-                prompt.HoldDuration = 0
-                pcall(function()
-                    prompt:InputHoldBegin()
-                    task.wait(0.1)
-                    prompt:InputHoldEnd()
-                end)
-                prompt.HoldDuration = origHold
-                Farm.done[prompt] = true
-                task.wait(0.3)
-            else
-                task.wait(0.5)
-            end
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
         end
     end)
 end
 
-function Farm.stop()
-    Farm.running = false
-    if Farm.thread then task.cancel(Farm.thread); Farm.thread = nil end
+-- NAVIGATION
+local Navigation = create("Frame", {
+    Position = UDim2.fromOffset(12, 68),
+    Size = UDim2.fromOffset(135, 348),
+    BackgroundColor3 = C.Panel,
+    BorderSizePixel = 0
+}, Main)
+round(Navigation, 10)
+
+local Content = create("Frame", {
+    Position = UDim2.fromOffset(158, 68),
+    Size = UDim2.new(1, -170, 1, -80),
+    BackgroundColor3 = C.Panel,
+    BorderSizePixel = 0,
+    ClipsDescendants = true
+}, Main)
+round(Content, 10)
+
+local Pages = {}
+
+local function createPage(name)
+    local page = create("ScrollingFrame", {
+        Name = name,
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = C.Purple,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Visible = false
+    }, Content)
+
+    local layout = create("UIListLayout", {
+        Padding = UDim.new(0, 9),
+        SortOrder = Enum.SortOrder.LayoutOrder
+    }, page)
+
+    create("UIPadding", {
+        PaddingTop = UDim.new(0, 12),
+        PaddingLeft = UDim.new(0, 12),
+        PaddingRight = UDim.new(0, 12),
+        PaddingBottom = UDim.new(0, 12)
+    }, page)
+
+    layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        page.CanvasSize = UDim2.new(
+            0, 0, 0,
+            layout.AbsoluteContentSize.Y + 25
+        )
+    end)
+
+    Pages[name] = page
+    return page
 end
 
--- ========== MOVEMENT (inline, com loops de reaplicação) ==========
-local Movement = {
-    noclipConn = nil,
-    speedConn = nil,
-    targetSpeed = 16,
+local function showPage(name)
+    for pageName, page in pairs(Pages) do
+        page.Visible = pageName == name
+    end
+end
+
+local function makeLabel(parent, text, height)
+    return create("TextLabel", {
+        Size = UDim2.new(1, 0, 0, height or 30),
+        BackgroundTransparency = 1,
+        Text = text,
+        TextColor3 = C.White,
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true
+    }, parent)
+end
+
+-- BUTTON
+local function makeButton(parent, text, callback)
+    local button = create("TextButton", {
+        Size = UDim2.new(1, 0, 0, 40),
+        BackgroundColor3 = C.Secondary,
+        BorderSizePixel = 0,
+        Text = text,
+        TextColor3 = C.White,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        AutoButtonColor = false
+    }, parent)
+
+    round(button, 9)
+    outline(button)
+
+    button.MouseButton1Click:Connect(callback)
+
+    return button
+end
+
+-- CORRECTED TOGGLE SYSTEM
+local ToggleButtons = {}
+local ToggleStates = {}
+
+local function makeToggle(parent, name, callback, initialState)
+    local active = initialState == true
+
+    local button
+
+    button = create("TextButton", {
+        Size = UDim2.new(1, 0, 0, 43),
+        BackgroundColor3 = active and C.Purple or C.Red,
+        BorderSizePixel = 0,
+        Text = name .. (active and " : ON" or " : OFF"),
+        TextColor3 = C.White,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        AutoButtonColor = false
+    }, parent)
+
+    round(button, 9)
+    outline(button)
+
+    local function update(value, fireCallback)
+        active = value == true
+
+        button.Text = name .. (active and " : ON" or " : OFF")
+
+        animate(button, {
+            BackgroundColor3 = active and C.Purple or C.Red
+        })
+
+        ToggleStates[name] = active
+
+        if fireCallback and callback then
+            callback(active)
+        end
+    end
+
+    button.MouseButton1Click:Connect(function()
+        update(not active, true)
+    end)
+
+    ToggleButtons[name] = {
+        Set = update,
+        Button = button
+    }
+
+    ToggleStates[name] = active
+
+    return button, update
+end
+
+-- HOME
+local Home = createPage("HOME")
+
+makeLabel(Home, "WELCOME TO NIGHTFALL", 35)
+makeLabel(Home, "Version " .. Config.Version, 25)
+
+local HomeESP = makeLabel(Home, "ESP STATUS: OFF", 25)
+local HomeFarm = makeLabel(Home, "AUTO FARM: OFF", 25)
+local HomeMove = makeLabel(Home, "MOVEMENT: READY", 25)
+
+makeLabel(Home, "NIGHTFALL SYSTEMS ONLINE", 35)
+
+-- ESP
+local ESPPage = createPage("ESP")
+
+makeLabel(ESPPage, "ESP MODULES", 32)
+
+local ESPEnabled = {
+    Player = false,
+    Twisted = false,
+    Item = false,
+    Machine = false
 }
 
-function Movement.setNoclip(enabled)
-    State.noclip = enabled
-    if Movement.noclipConn then
-        Movement.noclipConn:Disconnect()
-        Movement.noclipConn = nil
+local ESPColors = {
+    Player = C.Blue,
+    Twisted = C.Red,
+    Item = C.Green,
+    Machine = C.Purple
+}
+
+local Highlights = {}
+
+local function getRoot(object)
+    if object:IsA("Player") then
+        local character = object.Character
+        return character and character:FindFirstChild("HumanoidRootPart")
+    elseif object:IsA("Model") then
+        return object.PrimaryPart
+            or object:FindFirstChildWhichIsA("BasePart", true)
+    elseif object:IsA("BasePart") then
+        return object
     end
-    if not enabled then
-        local char = LocalPlayer.Character
-        if char then
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") then p.CanCollide = true end
+end
+
+local function clearHighlight(object)
+    local data = Highlights[object]
+
+    if data then
+        data.Highlight:Destroy()
+        data.Billboard:Destroy()
+        Highlights[object] = nil
+    end
+end
+
+local function addESP(object, kind)
+    if Highlights[object] or object == Player then
+        return
+    end
+
+    local root = getRoot(object)
+    if not root then return end
+
+    local target = object:IsA("Player") and object.Character or object
+    if not target then return end
+
+    local highlight = create("Highlight", {
+        Adornee = target,
+        FillColor = ESPColors[kind],
+        OutlineColor = ESPColors[kind],
+        FillTransparency = 0.8,
+        DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    }, target)
+
+    local billboard = create("BillboardGui", {
+        Adornee = root,
+        Size = UDim2.fromOffset(180, 35),
+        StudsOffset = Vector3.new(0, 3, 0),
+        AlwaysOnTop = true
+    }, GUI)
+
+    local text = create("TextLabel", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        TextColor3 = ESPColors[kind],
+        TextStrokeTransparency = 0.3,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        Text = object.Name
+    }, billboard)
+
+    Highlights[object] = {
+        Highlight = highlight,
+        Billboard = billboard,
+        Text = text,
+        Kind = kind
+    }
+end
+
+local function refreshESP(kind)
+    if not ESPEnabled[kind] then
+        for object, data in pairs(Highlights) do
+            if data.Kind == kind then
+                clearHighlight(object)
             end
         end
         return
     end
-    Movement.noclipConn = RunService.Stepped:Connect(function()
-        local char = LocalPlayer.Character
-        if char then
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") then p.CanCollide = false end
+
+    if kind == "Player" then
+        for _, target in ipairs(Players:GetPlayers()) do
+            if target ~= Player then
+                addESP(target, kind)
+            end
+        end
+    else
+        for _, object in ipairs(
+            CollectionService:GetTagged(Config.Tags[kind])
+        ) do
+            addESP(object, kind)
+        end
+    end
+end
+
+local function updateESPStatus()
+    local total = 0
+
+    for _, value in pairs(ESPEnabled) do
+        if value then
+            total += 1
+        end
+    end
+
+    HomeESP.Text = "ESP STATUS: " ..
+        (total > 0 and total .. "/4 ACTIVE" or "OFF")
+end
+
+for _, kind in ipairs({
+    "Player",
+    "Twisted",
+    "Item",
+    "Machine"
+}) do
+
+    makeToggle(ESPPage, kind .. " ESP", function(enabled)
+        ESPEnabled[kind] = enabled
+        refreshESP(kind)
+        updateESPStatus()
+    end)
+end
+
+-- ESP UPDATE
+task.spawn(function()
+    while GUI.Parent do
+        local playerRoot = getRoot(Player)
+
+        for object, data in pairs(Highlights) do
+            local root = getRoot(object)
+
+            if root and playerRoot then
+                local distance = math.floor(
+                    (root.Position - playerRoot.Position).Magnitude
+                )
+
+                local displayName =
+                    object:GetAttribute("DisplayName") or object.Name
+
+                data.Text.Text = displayName .. " | " .. distance .. "m"
+            else
+                clearHighlight(object)
+            end
+        end
+
+        task.wait(Config.RefreshRate)
+    end
+end)
+
+-- NEW OBJECTS
+for _, kind in ipairs({"Twisted", "Item", "Machine"}) do
+    CollectionService:GetInstanceAddedSignal(
+        Config.Tags[kind]
+    ):Connect(function(object)
+        if ESPEnabled[kind] then
+            addESP(object, kind)
+        end
+    end)
+end
+
+Players.PlayerAdded:Connect(function(target)
+    target.CharacterAdded:Connect(function()
+        task.wait(1)
+
+        if ESPEnabled.Player then
+            addESP(target, "Player")
+        end
+    end)
+end)
+
+Players.PlayerRemoving:Connect(clearHighlight)
+
+-- AUTO FARM ASSISTANT
+local FarmPage = createPage("AUTO FARM")
+
+makeLabel(FarmPage, "AUTO FARM ASSISTANT", 32)
+
+local farmActive = false
+local FarmStatus = makeLabel(FarmPage, "STATUS: OFF", 30)
+local FarmTarget = makeLabel(FarmPage, "TARGET: NONE", 30)
+
+local function findNearest(tag)
+    local playerRoot = getRoot(Player)
+    if not playerRoot then return nil end
+
+    local nearest
+    local shortest = math.huge
+
+    for _, object in ipairs(CollectionService:GetTagged(tag)) do
+        local root = getRoot(object)
+
+        if root and object:IsDescendantOf(workspace) then
+            local distance = (
+                playerRoot.Position - root.Position
+            ).Magnitude
+
+            if distance < shortest then
+                shortest = distance
+                nearest = object
+            end
+        end
+    end
+
+    return nearest
+end
+
+local FarmButton
+
+FarmButton = makeButton(FarmPage, "ENABLE AUTO FARM", function()
+    farmActive = not farmActive
+
+    FarmButton.Text = farmActive
+        and "DISABLE AUTO FARM"
+        or "ENABLE AUTO FARM"
+
+    FarmButton.BackgroundColor3 = farmActive and C.Purple or C.Red
+
+    FarmStatus.Text = "STATUS: " ..
+        (farmActive and "ON" or "OFF")
+
+    FarmStatus.TextColor3 = farmActive and C.Green or C.Red
+
+    HomeFarm.Text = "AUTO FARM: " ..
+        (farmActive and "ON" or "OFF")
+end)
+
+task.spawn(function()
+    while GUI.Parent do
+        if farmActive then
+            local item = findNearest(Config.Tags.Item)
+            local machine = findNearest(Config.Tags.Machine)
+
+            local target = item or machine
+
+            FarmTarget.Text = "TARGET: " ..
+                (target and target.Name or "NONE")
+        end
+
+        task.wait(0.5)
+    end
+end)
+
+makeLabel(FarmPage,
+    "This version identifies objectives. Collection and machine progress require server integration.",
+    65
+)
+
+-- MOVEMENT
+local MovementPage = createPage("MOVEMENT")
+
+makeLabel(MovementPage, "MOVEMENT CONTROLS", 32)
+
+local currentSpeed = Config.DefaultSpeed
+
+local SpeedDisplay = makeLabel(
+    MovementPage,
+    "WALKSPEED: " .. currentSpeed,
+    30
+)
+
+local SpeedInput = create("TextBox", {
+    Size = UDim2.new(1, 0, 0, 38),
+    BackgroundColor3 = C.Secondary,
+    TextColor3 = C.White,
+    PlaceholderText = "Enter speed",
+    Text = tostring(currentSpeed),
+    Font = Enum.Font.Gotham,
+    TextSize = 14,
+    ClearTextOnFocus = false
+}, MovementPage)
+round(SpeedInput, 8)
+
+local function applySpeed(value)
+    value = tonumber(value)
+    if not value then return end
+
+    currentSpeed = math.clamp(
+        math.floor(value),
+        Config.MinSpeed,
+        Config.MaxSpeed
+    )
+
+    local character = Player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+    if humanoid then
+        humanoid.WalkSpeed = currentSpeed
+    end
+
+    SpeedInput.Text = tostring(currentSpeed)
+    SpeedDisplay.Text = "WALKSPEED: " .. currentSpeed
+    HomeMove.Text = "MOVEMENT: " .. currentSpeed
+end
+
+makeButton(MovementPage, "APPLY SPEED", function()
+    applySpeed(SpeedInput.Text)
+end)
+
+makeButton(MovementPage, "+ 2 SPEED", function()
+    applySpeed(currentSpeed + 2)
+end)
+
+makeButton(MovementPage, "- 2 SPEED", function()
+    applySpeed(currentSpeed - 2)
+end)
+
+makeButton(MovementPage, "RESET SPEED", function()
+    applySpeed(Config.DefaultSpeed)
+end)
+
+-- NOCLIP
+local noclipEnabled = false
+local noclipConnection
+local originalCollision = {}
+
+local function setNoclip(enabled)
+    noclipEnabled = enabled
+
+    if noclipConnection then
+        noclipConnection:Disconnect()
+        noclipConnection = nil
+    end
+
+    if enabled then
+        noclipConnection = RunService.Stepped:Connect(function()
+            local character = Player.Character
+            if not character then return end
+
+            for _, part in ipairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    if originalCollision[part] == nil then
+                        originalCollision[part] = part.CanCollide
+                    end
+
+                    part.CanCollide = false
+                end
+            end
+        end)
+    else
+        for part, original in pairs(originalCollision) do
+            if part and part.Parent then
+                part.CanCollide = original
+            end
+        end
+
+        table.clear(originalCollision)
+    end
+
+    HomeMove.Text = enabled
+        and "MOVEMENT: NOCLIP ON"
+        or "MOVEMENT: READY"
+end
+
+makeToggle(MovementPage, "NOCLIP", setNoclip)
+
+-- SETTINGS
+local SettingsPage = createPage("SETTINGS")
+
+makeLabel(SettingsPage, "PANEL SETTINGS", 32)
+
+makeButton(SettingsPage, "RESET ALL ESP", function()
+    for kind in pairs(ESPEnabled) do
+        ESPEnabled[kind] = false
+
+        if ToggleButtons[kind .. " ESP"] then
+            ToggleButtons[kind .. " ESP"].Set(false, false)
+        end
+    end
+
+    for object in pairs(Highlights) do
+        clearHighlight(object)
+    end
+
+    updateESPStatus()
+end)
+
+makeButton(SettingsPage, "STOP AUTO FARM", function()
+    farmActive = false
+
+    FarmButton.Text = "ENABLE AUTO FARM"
+    FarmButton.BackgroundColor3 = C.Red
+
+    FarmStatus.Text = "STATUS: OFF"
+    FarmStatus.TextColor3 = C.Red
+    HomeFarm.Text = "AUTO FARM: OFF"
+end)
+
+makeButton(SettingsPage, "RESTORE MOVEMENT", function()
+    setNoclip(false)
+    applySpeed(Config.DefaultSpeed)
+
+    if ToggleButtons["NOCLIP"] then
+        ToggleButtons["NOCLIP"].Set(false, false)
+    end
+end)
+
+makeLabel(SettingsPage, "NIGHTFALL PANEL v" .. Config.Version, 30)
+
+-- NAVIGATION BUTTONS
+local tabs = {
+    "HOME",
+    "ESP",
+    "AUTO FARM",
+    "MOVEMENT",
+    "SETTINGS"
+}
+
+for index, name in ipairs(tabs) do
+    local tab = create("TextButton", {
+        Position = UDim2.fromOffset(8, 10 + (index - 1) * 48),
+        Size = UDim2.new(1, -16, 0, 39),
+        BackgroundColor3 = index == 1 and C.Purple or C.Secondary,
+        Text = name,
+        TextColor3 = C.White,
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        BorderSizePixel = 0
+    }, Navigation)
+
+    round(tab, 8)
+
+    tab.MouseButton1Click:Connect(function()
+        showPage(name)
+
+        for _, other in ipairs(Navigation:GetChildren()) do
+            if other:IsA("TextButton") then
+                other.BackgroundColor3 =
+                    other.Text == name and C.Purple or C.Secondary
             end
         end
     end)
 end
 
-function Movement.setSpeed(speed)
-    State.speed = speed
-    Movement.targetSpeed = speed
-    if Movement.speedConn then Movement.speedConn:Disconnect() end
-    Movement.speedConn = RunService.Heartbeat:Connect(function()
-        local hum = getHumanoid()
-        if hum then hum.WalkSpeed = Movement.targetSpeed end
-    end)
-    local hum = getHumanoid()
-    if hum then hum.WalkSpeed = speed end
-end
+showPage("HOME")
 
-LocalPlayer.CharacterAdded:Connect(function(char)
-    char:WaitForChild("Humanoid")
-    task.wait(0.1)
-    if State.noclip then Movement.setNoclip(true) end
-    Movement.setSpeed(Movement.targetSpeed)
+-- RESPAWN
+Player.CharacterAdded:Connect(function()
+    table.clear(originalCollision)
+
+    task.wait(1)
+
+    if noclipEnabled then
+        setNoclip(true)
+    end
+
+    applySpeed(currentSpeed)
+
+    for _, target in ipairs(Players:GetPlayers()) do
+        if target ~= Player and ESPEnabled.Player then
+            addESP(target, "Player")
+        end
+    end
 end)
 
--- ========== PAINEL PRINCIPAL ==========
-local function buildPanel()
-    local gui = new("ScreenGui", {
-        Name = "NightfallPanel",
-        IgnoreGuiInset = true,
-        ResetOnSpawn = false,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    }, GUI_PARENT)
+-- LOADING
+local stages = {
+    "Initializing Interface...",
+    "Loading ESP Modules...",
+    "Loading Farming System...",
+    "Initializing Movement...",
+    "Loading Complete!"
+}
 
-    -- Botão flutuante para reabrir
-    local reopen = new("TextButton", {
-        Size = UDim2.new(0, 50, 0, 50),
-        Position = UDim2.new(0, 20, 0.5, -25),
-        BackgroundColor3 = THEME.panel,
-        Text = "N",
-        TextColor3 = THEME.purple,
-        TextSize = 24,
-        Font = Enum.Font.GothamBold,
-        Visible = false,
-        ZIndex = 50,
-    }, gui)
-    corner(reopen, 999)
-    stroke(reopen, THEME.purple, 2)
+for index, text in ipairs(stages) do
+    LoadingStatus.Text = text
 
-    local main = new("Frame", {
-        Size = UDim2.new(0, 520, 0, 420),
-        Position = UDim2.new(0.5, -260, 0.5, -210),
-        BackgroundColor3 = THEME.panel,
-        BorderSizePixel = 0,
-        ZIndex = 10,
-    }, gui)
-    corner(main, 12)
-    stroke(main, THEME.purple, 1.5)
+    local progress = index / #stages
 
-    -- Barra superior
-    local top = new("Frame", {
-        Size = UDim2.new(1, 0, 0, 40),
-        BackgroundColor3 = THEME.panel2,
-        BorderSizePixel = 0,
-        ZIndex = 11,
-    }, main)
-    corner(top, 12)
+    animate(Bar, {
+        Size = UDim2.fromScale(progress, 1)
+    })
 
-    new("TextLabel", {
-        Size = UDim2.new(0, 200, 1, 0),
-        Position = UDim2.new(0, 16, 0, 0),
-        BackgroundTransparency = 1,
-        Text = "NIGHTFALL PANEL",
-        TextColor3 = THEME.purple,
-        TextSize = 16,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 12,
-    }, top)
+    Percentage.Text = math.floor(progress * 100) .. "%"
 
-    local minBtn = new("TextButton", {
-        Size = UDim2.new(0, 28, 0, 28),
-        Position = UDim2.new(1, -68, 0, 6),
-        BackgroundColor3 = THEME.panel,
-        Text = "—",
-        TextColor3 = THEME.text,
-        TextSize = 16,
-        Font = Enum.Font.GothamBold,
-        ZIndex = 12,
-    }, top)
-    corner(minBtn, 6)
+    task.wait(0.4)
+end
 
-    local closeBtn = new("TextButton", {
-        Size = UDim2.new(0, 28, 0, 28),
-        Position = UDim2.new(1, -36, 0, 6),
-        BackgroundColor3 = THEME.red,
-        Text = "X",
-        TextColor3 = Color3.new(1,1,1),
-        TextSize = 14,
-        Font = Enum.Font.GothamBold,
-        ZIndex = 12,
-    }, top)
-    corner(closeBtn, 6)
+task.wait(0.3)
 
-    -- Barra de abas
-    local tabBar = new("Frame", {
-        Size = UDim2.new(1, 0, 0, 34),
-        Position = UDim2.new(0, 0, 0, 40),
-        BackgroundColor3 = THEME.bg,
-        BorderSizePixel = 0,
-        ZIndex = 11,
-    }, main)
+Loading:Destroy()
+Main.Visible = true
 
-    local tabList = {"HOME", "ESP", "AUTO FARM", "MOVEMENT", "SETTINGS"}
-    local tabs = {}
-    local content = new("Frame", {
-        Size = UDim2.new(1, 0, 1, -74),
-        Position = UDim2.new(0, 0, 0, 74),
-        BackgroundTransparency = 1,
-        ZIndex = 11,
-    }, main)
-
-    local pages = {}
-    local function selectTab(name)
-        for n, p in pairs(pages) do
-            p.Visible = (n == name)
-        end
-        for n, b in pairs(tabs) do
-            b.BackgroundColor3 = (n == name) and THEME.purple or THEME.panel
-            b.TextColor3 = (n == name) and Color3.new(1,1,1) or THEME.textDim
-        end
-    end
-
-    for i, name in ipairs(tabList) do
-        local btn = new("TextButton", {
-            Size = UDim2.new(1 / #tabList, -4, 1, -6),
-            Position = UDim2.new((i - 1) / #tabList, 2, 0, 3),
-            BackgroundColor3 = THEME.panel,
-            Text = name,
-            TextColor3 = THEME.textDim,
-            TextSize = 12,
-            Font = Enum.Font.GothamBold,
-            ZIndex = 12,
-        }, tabBar)
-        corner(btn, 6)
-        tabs[name] = btn
-        btn.MouseButton1Click:Connect(function() selectTab(name) end)
-
-        local page = new("Frame", {
-            Size = UDim2.new(1, -20, 1, -20),
-            Position = UDim2.new(0, 10, 0, 10),
-            BackgroundTransparency = 1,
-            Visible = false,
-            ZIndex = 12,
-        }, content)
-        pages[name] = page
-    end
-
-    -- ===== HOME =====
-    local home = pages["HOME"]
-    new("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 30),
-        BackgroundTransparency = 1,
-        Text = "NIGHTFALL PANEL v" .. VERSION,
-        TextColor3 = THEME.purple,
-        TextSize = 20,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, home)
-
-    local statusLabels = {}
-    local function addStatus(parent, label, y)
-        local row = new("Frame", {
-            Size = UDim2.new(1, 0, 0, 26),
-            Position = UDim2.new(0, 0, 0, y),
-            BackgroundColor3 = THEME.panel2,
-            BorderSizePixel = 0,
-        }, parent)
-        corner(row, 6)
-        new("TextLabel", {
-            Size = UDim2.new(0, 160, 1, 0),
-            Position = UDim2.new(0, 12, 0, 0),
-            BackgroundTransparency = 1,
-            Text = label,
-            TextColor3 = THEME.text,
-            TextSize = 13,
-            Font = Enum.Font.Gotham,
-            TextXAlignment = Enum.TextXAlignment.Left,
-        }, row)
-        local val = new("TextLabel", {
-            Size = UDim2.new(0, 120, 1, 0),
-            Position = UDim2.new(1, -132, 0, 0),
-            BackgroundTransparency = 1,
-            Text = "OFF",
-            TextColor3 = THEME.textDim,
-            TextSize = 13,
-            Font = Enum.Font.GothamBold,
-            TextXAlignment = Enum.TextXAlignment.Right,
-        }, row)
-        statusLabels[label] = val
-    end
-    addStatus(home, "ESP Player", 40)
-    addStatus(home, "ESP Twisted", 72)
-    addStatus(home, "ESP Item", 104)
-    addStatus(home, "ESP Machine", 136)
-    addStatus(home, "Auto Farm", 168)
-    addStatus(home, "Noclip", 200)
-    addStatus(home, "Speed", 232)
-
-    task.spawn(function()
-        while gui.Parent do
-            local function fmt(on) return on and "ON" or "OFF" end
-            statusLabels["ESP Player"].Text  = fmt(State.esp.Player)
-            statusLabels["ESP Twisted"].Text = fmt(State.esp.Twisted)
-            statusLabels["ESP Item"].Text    = fmt(State.esp.Item)
-            statusLabels["ESP Machine"].Text = fmt(State.esp.Machine)
-            statusLabels["Auto Farm"].Text   = fmt(Farm.running)
-            statusLabels["Noclip"].Text      = fmt(State.noclip)
-            local hum = getHumanoid()
-            statusLabels["Speed"].Text = tostring(hum and hum.WalkSpeed or State.speed)
-            task.wait(0.25)
-        end
-    end)
-
-    -- ===== ESP =====
-    local esp = pages["ESP"]
-    local function addToggle(parent, label, y, getter, setter)
-        local btn = new("TextButton", {
-            Size = UDim2.new(1, 0, 0, 34),
-            Position = UDim2.new(0, 0, 0, y),
-            BackgroundColor3 = THEME.panel2,
-            Text = "",
-            BorderSizePixel = 0,
-            ZIndex = 13,
-        }, parent)
-        corner(btn, 8)
-        new("TextLabel", {
-            Size = UDim2.new(0, 200, 1, 0),
-            Position = UDim2.new(0, 12, 0, 0),
-            BackgroundTransparency = 1,
-            Text = label,
-            TextColor3 = THEME.text,
-            TextSize = 14,
-            Font = Enum.Font.Gotham,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            ZIndex = 14,
-        }, btn)
-        local ind = new("Frame", {
-            Size = UDim2.new(0, 44, 0, 22),
-            Position = UDim2.new(1, -56, 0.5, -11),
-            BackgroundColor3 = THEME.bg,
-            BorderSizePixel = 0,
-            ZIndex = 14,
-        }, btn)
-        corner(ind, 999)
-        local knob = new("Frame", {
-            Size = UDim2.new(0, 18, 0, 18),
-            Position = UDim2.new(0, 2, 0.5, -9),
-            BackgroundColor3 = THEME.textDim,
-            BorderSizePixel = 0,
-            ZIndex = 15,
-        }, ind)
-        corner(knob, 999)
-
-        local function refresh()
-            local on = getter()
-            TweenService:Create(knob, TweenInfo.new(0.15), {
-                Position = on and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 2, 0.5, -9),
-                BackgroundColor3 = on and THEME.purple or THEME.textDim,
-            }):Play()
-            ind.BackgroundColor3 = on and THEME.purple or THEME.bg
-        end
-        btn.MouseButton1Click:Connect(function()
-            setter(not getter())
-            refresh()
-        end)
-        refresh()
-    end
-
-    addToggle(esp, "Player ESP",  0,   function() return State.esp.Player end,  function(v)
-        State.esp.Player = v
-        if v then scanFor("Player", isOtherPlayer) else ESP.clearKind("Player") end
-    end)
-    addToggle(esp, "Twisted ESP", 40,  function() return State.esp.Twisted end, function(v)
-        State.esp.Twisted = v
-        if v then scanFor("Twisted", isTwisted) else ESP.clearKind("Twisted") end
-    end)
-    addToggle(esp, "Item ESP",    80,  function() return State.esp.Item end,    function(v)
-        State.esp.Item = v
-        if v then scanFor("Item", isItem) else ESP.clearKind("Item") end
-    end)
-    addToggle(esp, "Machine ESP", 120, function() return State.esp.Machine end, function(v)
-        State.esp.Machine = v
-        if v then scanFor("Machine", isMachine) else ESP.clearKind("Machine") end
-    end)
-
-    -- ===== AUTO FARM =====
-    local farm = pages["AUTO FARM"]
-    local farmBtn = new("TextButton", {
-        Size = UDim2.new(0, 180, 0, 44),
-        Position = UDim2.new(0.5, -90, 0, 20),
-        BackgroundColor3 = THEME.purple,
-        Text = "START",
-        TextColor3 = Color3.new(1,1,1),
-        TextSize = 16,
-        Font = Enum.Font.GothamBold,
-        ZIndex = 13,
-    }, farm)
-    corner(farmBtn, 10)
-
-    local farmInd = new("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 24),
-        Position = UDim2.new(0, 0, 0, 80),
-        BackgroundTransparency = 1,
-        Text = "Status: IDLE",
-        TextColor3 = THEME.textDim,
-        TextSize = 14,
-        Font = Enum.Font.Gotham,
-        ZIndex = 13,
-    }, farm)
-
-    farmBtn.MouseButton1Click:Connect(function()
-        if Farm.running then
-            Farm.stop()
-            farmBtn.Text = "START"
-            farmBtn.BackgroundColor3 = THEME.purple
-            farmInd.Text = "Status: IDLE"
-        else
-            Farm.start()
-            farmBtn.Text = "STOP"
-            farmBtn.BackgroundColor3 = THEME.red
-            farmInd.Text = "Status: RUNNING"
-        end
-    end)
-
-    new("TextButton", {
-        Size = UDim2.new(0, 180, 0, 36),
-        Position = UDim2.new(0.5, -90, 0, 120),
-        BackgroundColor3 = THEME.panel2,
-        Text = "Reset Completed",
-        TextColor3 = THEME.text,
-        TextSize = 13,
-        Font = Enum.Font.Gotham,
-        ZIndex = 13,
-        MouseButton1Click = function()
-            Farm.done = {}
-            farmInd.Text = "Status: RESET"
-        end,
-    }, farm):AddChild(corner(Instance.new("TextButton"), 8)) -- placeholder
-
-    -- ===== MOVEMENT =====
-    local mov = pages["MOVEMENT"]
-
-    addToggle(mov, "Noclip", 0, function() return State.noclip end, function(v)
-        Movement.setNoclip(v)
-    end)
-
-    local speedLabel = new("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 22),
-        Position = UDim2.new(0, 0, 0, 50),
-        BackgroundTransparency = 1,
-        Text = "Speed: 16",
-        TextColor3 = THEME.text,
-        TextSize = 14,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 13,
-    }, mov)
-
-    -- Slider
-    local sliderBg = new("Frame", {
-        Size = UDim2.new(1, -20, 0, 8),
-        Position = UDim2.new(0, 0, 0, 82),
-        BackgroundColor3 = THEME.bg,
-        BorderSizePixel = 0,
-        ZIndex = 13,
-    }, mov)
-    corner(sliderBg, 999)
-    local sliderFill = new("Frame", {
-        Size = UDim2.new((16 - 8) / (200 - 8), 0, 1, 0),
-        BackgroundColor3 = THEME.cyan,
-        BorderSizePixel = 0,
-        ZIndex = 14,
-    }, sliderBg)
-    corner(sliderFill, 999)
-    local sliderKnob = new("Frame", {
-        Size = UDim2.new(0, 16, 0, 16),
-        Position = UDim2.new((16 - 8) / (200 - 8), -8, 0.5, -8),
-        BackgroundColor3 = THEME.cyan,
-        BorderSizePixel = 0,
-        ZIndex = 15,
-    }, sliderBg)
-    corner(sliderKnob, 999)
-
-    local MIN_SPD, MAX_SPD = 8, 200
-    local function setSlider(val)
-        val = math.clamp(val, MIN_SPD, MAX_SPD)
-        local frac = (val - MIN_SPD) / (MAX_SPD - MIN_SPD)
-        sliderFill.Size = UDim2.new(frac, 0, 1, 0)
-        sliderKnob.Position = UDim2.new(frac, -8, 0.5, -8)
-        speedLabel.Text = "Speed: " .. math.floor(val)
-        Movement.setSpeed(val)
-    end
-
-    local draggingSlider = false
-    sliderBg.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-            draggingSlider = true
-            local x = (inp.Position.X - sliderBg.AbsolutePosition.X) / sliderBg.AbsoluteSize.X
-            setSlider(MIN_SPD + x * (MAX_SPD - MIN_SPD))
-        end
-    end)
-    sliderBg.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-            draggingSlider = false
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(inp)
-        if draggingSlider and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-            local x = (inp.Position.X - sliderBg.AbsolutePosition.X) / sliderBg.AbsoluteSize.X
-            setSlider(MIN_SPD + x * (MAX_SPD - MIN_SPD))
-        end
-    end)
-
-    -- Campo numérico
-    local numBox = new("TextBox", {
-        Size = UDim2.new(0, 100, 0, 34),
-        Position = UDim2.new(0, 0, 0, 108),
-        BackgroundColor3 = THEME.panel2,
-        Text = "16",
-        TextColor3 = THEME.text,
-        TextSize = 14,
-        Font = Enum.Font.Gotham,
-        ClearTextOnFocus = false,
-        ZIndex = 13,
-    }, mov)
-    corner(numBox, 8)
-    numBox.FocusLost:Connect(function()
-        local n = tonumber(numBox.Text)
-        if n then setSlider(n) end
-    end)
-
-    local function mkBtn(text, x, cb)
-        local b = new("TextButton", {
-            Size = UDim2.new(0, 40, 0, 34),
-            Position = UDim2.new(0, x, 0, 108),
-            BackgroundColor3 = THEME.panel2,
-            Text = text,
-            TextColor3 = THEME.text,
-            TextSize = 16,
-            Font = Enum.Font.GothamBold,
-            ZIndex = 13,
-        }, mov)
-        corner(b, 8)
-        b.MouseButton1Click
+print("[NIGHTFALL] PANEL v1.1 INITIALIZED")
