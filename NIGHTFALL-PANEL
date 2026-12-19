@@ -1,6 +1,6 @@
 
 --========================================================
--- NIGHTFALL PANEL v2.3
+-- NIGHTFALL PANEL v2.4
 -- Roblox Studio | LocalScript
 --========================================================
 
@@ -12,14 +12,24 @@ local UserInputService = game:GetService("UserInputService")
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
 
+--========================================================
+-- CONFIGURACAO
+--========================================================
+
 local CONFIG = {
     Speed = 30,
     MinSpeed = 16,
     MaxSpeed = 100,
+
     ItemTag = "NightfallItem",
     MachineTag = "NightfallMachine",
-    ElevatorTag = "NightfallElevator",
-    InteractionTimeout = 60
+    TwistedTag = "NightfallTwisted",
+
+    ElevatorName = "Elevador",
+
+    TeleportHeight = 3,
+    PromptTimeout = 8,
+    MachineTimeout = 120
 }
 
 local C = {
@@ -47,14 +57,9 @@ local State = {
 
 local CurrentSpeed = CONFIG.Speed
 local OriginalSpeed = 16
-local LastFarmUpdate = 0
-local FarmToken = 0
-
 local ESPObjects = {}
 local SavedCollisions = {}
-local ToggleSetters = {}
-local Pages = {}
-local TabButtons = {}
+local FarmRunning = false
 
 --========================================================
 -- LIMPAR VERSAO ANTERIOR
@@ -133,7 +138,7 @@ create("TextLabel", {
     Size = UDim2.new(1, -100, 0, 17),
     Position = UDim2.fromOffset(19, 35),
     BackgroundTransparency = 1,
-    Text = "ADVANCED GAME CONTROL v2.3",
+    Text = "ADVANCED GAME CONTROL",
     TextColor3 = C.Cyan,
     TextSize = 9,
     Font = Enum.Font.GothamBold,
@@ -175,9 +180,7 @@ Reopen.MouseButton1Click:Connect(function()
     Reopen.Visible = false
 end)
 
---========================================================
--- ARRASTAR JANELA
---========================================================
+-- ARRastar janela
 
 local dragging = false
 local dragStart
@@ -246,6 +249,10 @@ local Content = create("Frame", {
     ClipsDescendants = true
 }, Main)
 
+local Pages = {}
+local TabButtons = {}
+local ToggleSetters = {}
+
 local function createPage(name)
     local page = create("ScrollingFrame", {
         Name = name,
@@ -305,13 +312,13 @@ local function createTab(name, order)
     round(tab, 8)
     TabButtons[name] = tab
 
-    local page = createPage(name)
+    createPage(name)
 
     tab.MouseButton1Click:Connect(function()
         openPage(name)
     end)
 
-    return page
+    return Pages[name]
 end
 
 local Home = createTab("HOME", 1)
@@ -344,8 +351,7 @@ local function makeButton(parent, text, callback)
         Text = text,
         TextColor3 = C.White,
         TextSize = 12,
-        Font = Enum.Font.GothamBold,
-        AutoButtonColor = true
+        Font = Enum.Font.GothamBold
     }, parent)
 
     round(b, 8)
@@ -369,8 +375,11 @@ local function makeToggle(parent, name, callback)
     local function set(value, invoke)
         active = value == true
 
-        b.Text = name .. " | " .. (active and "ON" or "OFF")
-        b.BackgroundColor3 = active and C.Purple or C.Red
+        b.Text = name .. "  |  " ..
+            (active and "ON" or "OFF")
+
+        b.BackgroundColor3 =
+            active and C.Purple or C.Red
 
         State[name] = active
 
@@ -420,6 +429,23 @@ end)
 -- ESP
 --========================================================
 
+local function getTargetPart(target)
+    if not target then return nil end
+
+    if target:IsA("BasePart") then
+        return target
+    end
+
+    if target:IsA("Model") then
+        return target:FindFirstChild("HumanoidRootPart")
+            or target:FindFirstChild("Head")
+            or target.PrimaryPart
+            or target:FindFirstChildWhichIsA("BasePart")
+    end
+
+    return nil
+end
+
 local function clearESP(target)
     local data = ESPObjects[target]
     if not data then return end
@@ -433,21 +459,6 @@ local function clearESP(target)
     end
 
     ESPObjects[target] = nil
-end
-
-local function getTargetPart(target)
-    if target:IsA("BasePart") then
-        return target
-    end
-
-    if target:IsA("Model") then
-        return target:FindFirstChild("HumanoidRootPart")
-            or target:FindFirstChild("Head")
-            or target.PrimaryPart
-            or target:FindFirstChildWhichIsA("BasePart")
-    end
-
-    return nil
 end
 
 local function addESP(target, text, color)
@@ -503,7 +514,7 @@ local function refreshESP()
 
     local groups = {
         {
-            Tag = "NightfallTwisted",
+            Tag = CONFIG.TwistedTag,
             StateName = "TwistedESP",
             Text = "TWISTED",
             Color = C.Red
@@ -540,9 +551,9 @@ makeToggle(ESP, "ItemESP", refreshESP)
 makeToggle(ESP, "MachineESP", refreshESP)
 
 makeLabel(ESP, "OBJECT TAGS")
-makeLabel(ESP, "NightfallTwisted")
-makeLabel(ESP, "NightfallItem")
-makeLabel(ESP, "NightfallMachine")
+makeLabel(ESP, CONFIG.TwistedTag)
+makeLabel(ESP, CONFIG.ItemTag)
+makeLabel(ESP, CONFIG.MachineTag)
 
 --========================================================
 -- SPEED
@@ -573,7 +584,8 @@ local function setSpeed(enabled)
         end
 
         applySpeed()
-        HomeSpeedStatus.Text = "SPEED: ON (" .. CurrentSpeed .. ")"
+        HomeSpeedStatus.Text =
+            "SPEED: ON (" .. CurrentSpeed .. ")"
     else
         if humanoid then
             humanoid.WalkSpeed = OriginalSpeed
@@ -584,7 +596,6 @@ local function setSpeed(enabled)
 end
 
 makeLabel(Movement, "MOVEMENT CONTROLS")
-
 local SpeedDisplay = makeLabel(
     Movement,
     "CURRENT SPEED: " .. CurrentSpeed
@@ -603,7 +614,8 @@ makeButton(Movement, "SPEED +5", function()
     applySpeed()
 
     if State.Speed then
-        HomeSpeedStatus.Text = "SPEED: ON (" .. CurrentSpeed .. ")"
+        HomeSpeedStatus.Text =
+            "SPEED: ON (" .. CurrentSpeed .. ")"
     end
 end)
 
@@ -618,7 +630,8 @@ makeButton(Movement, "SPEED -5", function()
     applySpeed()
 
     if State.Speed then
-        HomeSpeedStatus.Text = "SPEED: ON (" .. CurrentSpeed .. ")"
+        HomeSpeedStatus.Text =
+            "SPEED: ON (" .. CurrentSpeed .. ")"
     end
 end)
 
@@ -626,6 +639,10 @@ makeButton(Movement, "SET SPEED 30", function()
     CurrentSpeed = 30
     SpeedDisplay.Text = "CURRENT SPEED: 30"
     applySpeed()
+
+    if State.Speed then
+        HomeSpeedStatus.Text = "SPEED: ON (30)"
+    end
 end)
 
 RunService.Heartbeat:Connect(function()
@@ -684,22 +701,25 @@ end)
 makeToggle(Movement, "Noclip", setNoclip)
 
 --========================================================
--- AUTO FARM - FUNCOES DE INTERACAO
+-- AUTO FARM - FUNCOES PRINCIPAIS
 --========================================================
+
+makeLabel(Farm, "AUTO FARM CONTROLS")
 
 local FarmStatus = makeLabel(Farm, "STATUS: OFF")
 local FarmTarget = makeLabel(Farm, "TARGET: NONE")
 
-makeLabel(Farm, "AUTO FARM: RESEARCH > MACHINES > ELEVATOR")
-
-local function getRoot()
+local function getCharacterParts()
     local character = Player.Character
-    if not character then return nil end
+    if not character then return nil, nil end
 
-    return character:FindFirstChild("HumanoidRootPart")
+    local root = character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+
+    return root, humanoid
 end
 
-local function findPrompt(object)
+local function getPrompt(object)
     if not object then return nil end
 
     if object:IsA("ProximityPrompt") then
@@ -712,64 +732,16 @@ local function findPrompt(object)
     )
 end
 
-local function getPromptPart(prompt)
-    if not prompt then return nil end
+local function getObjectives(tag)
+    local result = {}
 
-    local parent = prompt.Parent
-
-    if parent and parent:IsA("BasePart") then
-        return parent
+    for _, object in ipairs(CollectionService:GetTagged(tag)) do
+        if object and object.Parent then
+            table.insert(result, object)
+        end
     end
 
-    if parent then
-        return parent:FindFirstChildWhichIsA("BasePart", true)
-    end
-
-    return nil
-end
-
-local function teleportToPrompt(prompt)
-    local root = getRoot()
-    local part = getPromptPart(prompt)
-
-    if not root or not part then
-        return false
-    end
-
-    -- Teleporte local para a sua experiencia de teste.
-    root.CFrame = part.CFrame * CFrame.new(0, 0, 3)
-
-    task.wait(0.35)
-    return true
-end
-
-local function activatePrompt(prompt)
-    if not prompt or not prompt.Parent or not prompt.Enabled then
-        return false
-    end
-
-    local part = getPromptPart(prompt)
-    local root = getRoot()
-
-    if not part or not root then
-        return false
-    end
-
-    local distance = (root.Position - part.Position).Magnitude
-
-    if distance > prompt.MaxActivationDistance + 2 then
-        return false
-    end
-
-    local holdTime = math.max(prompt.HoldDuration, 0.1)
-
-    local success = pcall(function()
-        prompt:InputHoldBegin()
-        task.wait(holdTime)
-        prompt:InputHoldEnd()
-    end)
-
-    return success
+    return result
 end
 
 local function isCompleted(object)
@@ -790,13 +762,18 @@ local function isCompleted(object)
         end
     end
 
-    local completedValue = object:FindFirstChild("Completed", true)
+    local completedValue = object:FindFirstChild(
+        "Completed",
+        true
+    )
 
     if completedValue and completedValue:IsA("BoolValue") then
-        return completedValue.Value
+        if completedValue.Value then
+            return true
+        end
     end
 
-    local prompt = findPrompt(object)
+    local prompt = getPrompt(object)
 
     if prompt and not prompt.Enabled then
         return true
@@ -805,283 +782,324 @@ local function isCompleted(object)
     return false
 end
 
-local function getNearestTagged(tag, filterCompleted)
-    local root = getRoot()
-    if not root then return nil end
+local function teleportTo(object)
+    local root = getCharacterParts()
+    if not root then
+        return false
+    end
 
-    local nearest = nil
-    local nearestDistance = math.huge
+    local part = getTargetPart(object)
+    if not part then
+        return false
+    end
 
-    for _, object in ipairs(CollectionService:GetTagged(tag)) do
-        if object and object.Parent then
-            local prompt = findPrompt(object)
-            local part = prompt and getPromptPart(prompt)
-                or getTargetPart(object)
+    root.CFrame = part.CFrame * CFrame.new(
+        0,
+        CONFIG.TeleportHeight,
+        0
+    )
 
-            local completed = filterCompleted and isCompleted(object)
+    return true
+end
 
-            if part and not completed then
-                local distance = (root.Position - part.Position).Magnitude
+local function activatePrompt(object)
+    local prompt = getPrompt(object)
+
+    if not prompt then
+        FarmStatus.Text = "PROMPT NAO ENCONTRADO"
+        return false
+    end
+
+    if not prompt.Enabled then
+        return false
+    end
+
+    local root = getCharacterParts()
+    local part = getTargetPart(object)
+
+    if not root or not part then
+        return false
+    end
+
+    if (root.Position - part.Position).Magnitude >
+        prompt.MaxActivationDistance + 3 then
+        teleportTo(object)
+        task.wait(0.4)
+    end
+
+    if not prompt.Parent or not prompt.Enabled then
+        return false
+    end
+
+    local holdTime = math.max(
+        prompt.HoldDuration,
+        0.1
+    )
+
+    prompt:InputHoldBegin()
+    task.wait(holdTime)
+    prompt:InputHoldEnd()
+
+    return true
+end
+
+local function waitForItemCollection(item)
+    local start = os.clock()
+
+    while State.AutoFarm
+    and item
+    and item.Parent
+    and CollectionService:HasTag(item, CONFIG.ItemTag)
+    and os.clock() - start < CONFIG.PromptTimeout do
+        task.wait(0.25)
+    end
+
+    return not item.Parent
+        or not CollectionService:HasTag(item, CONFIG.ItemTag)
+end
+
+--========================================================
+-- COLETAR PESQUISAS
+--========================================================
+
+local function farmResearch()
+    while State.AutoFarm do
+        local items = getObjectives(CONFIG.ItemTag)
+
+        if #items == 0 then
+            break
+        end
+
+        local root = getCharacterParts()
+        if not root then
+            task.wait(1)
+            continue
+        end
+
+        local nearest
+        local nearestDistance = math.huge
+
+        for _, item in ipairs(items) do
+            local part = getTargetPart(item)
+
+            if part then
+                local distance =
+                    (root.Position - part.Position).Magnitude
 
                 if distance < nearestDistance then
-                    nearest = object
+                    nearest = item
                     nearestDistance = distance
                 end
             end
         end
-    end
 
-    return nearest, nearestDistance
-end
-
-local function getRemaining(tag)
-    local count = 0
-
-    for _, object in ipairs(CollectionService:GetTagged(tag)) do
-        if object and object.Parent and not isCompleted(object) then
-            count += 1
-        end
-    end
-
-    return count
-end
-
-local function farmPrompt(object, token, label)
-    if not object or not object.Parent then
-        return false
-    end
-
-    local prompt = findPrompt(object)
-
-    if not prompt then
-        FarmStatus.Text = "ERRO: PROMPT NAO ENCONTRADO"
-        return false
-    end
-
-    FarmTarget.Text = "TARGET: " .. object.Name
-
-    if not teleportToPrompt(prompt) then
-        FarmStatus.Text = "ERRO: PERSONAGEM OU PROMPT"
-        return false
-    end
-
-    if token ~= FarmToken or not State.AutoFarm then
-        return false
-    end
-
-    FarmStatus.Text = "INTERAGINDO: " .. label
-
-    activatePrompt(prompt)
-
-    return true
-end
-
---========================================================
--- AUTO FARM - PESQUISAS
---========================================================
-
-local function farmResearch(token)
-    while State.AutoFarm and token == FarmToken do
-        local item = getNearestTagged(CONFIG.ItemTag, false)
-
-        if not item then
+        if not nearest then
+            FarmStatus.Text = "PESQUISA SEM POSICAO"
             break
         end
 
-        FarmStatus.Text = "PROCURANDO PESQUISAS"
+        FarmTarget.Text = "TARGET: " .. nearest.Name
+        FarmStatus.Text = "COLETANDO PESQUISA"
 
-        local success = farmPrompt(item, token, "PESQUISA")
-
-        if not success then
-            task.wait(1)
+        if teleportTo(nearest) then
+            task.wait(0.4)
+            activatePrompt(nearest)
+            waitForItemCollection(nearest)
         else
-            -- Aguarda o servidor atualizar a coleta.
-            local start = os.clock()
+            task.wait(0.5)
+        end
+    end
+end
 
-            while State.AutoFarm
-            and token == FarmToken
-            and item.Parent
-            and os.clock() - start < 4 do
-                task.wait(0.25)
+--========================================================
+-- COMPLETAR MAQUINAS
+--========================================================
+
+local function farmMachines()
+    local processed = {}
+
+    while State.AutoFarm do
+        local machines = getObjectives(CONFIG.MachineTag)
+
+        local root = getCharacterParts()
+        if not root then
+            task.wait(1)
+            continue
+        end
+
+        local nearest
+        local nearestDistance = math.huge
+
+        for _, machine in ipairs(machines) do
+            if not processed[machine]
+            and not isCompleted(machine) then
+
+                local part = getTargetPart(machine)
+
+                if part then
+                    local distance =
+                        (root.Position - part.Position).Magnitude
+
+                    if distance < nearestDistance then
+                        nearest = machine
+                        nearestDistance = distance
+                    end
+                end
             end
         end
-    end
-end
 
---========================================================
--- AUTO FARM - MAQUINAS
---========================================================
-
-local function farmMachines(token)
-    while State.AutoFarm and token == FarmToken do
-        local machine = getNearestTagged(CONFIG.MachineTag, true)
-
-        if not machine then
+        if not nearest then
             break
         end
 
+        processed[nearest] = true
+
+        FarmTarget.Text = "TARGET: " .. nearest.Name
         FarmStatus.Text = "INDO PARA MAQUINA"
 
-        local success = farmPrompt(machine, token, "MAQUINA")
+        if teleportTo(nearest) then
+            task.wait(0.5)
+            activatePrompt(nearest)
 
-        if not success then
-            task.wait(1)
-        else
             FarmStatus.Text = "AGUARDANDO MAQUINA"
 
-            -- A maquina precisa atualizar Completed,
-            -- IsCompleted, Finished ou desativar seu prompt.
             local start = os.clock()
 
             while State.AutoFarm
-            and token == FarmToken
-            and machine.Parent
-            and not isCompleted(machine)
-            and os.clock() - start < CONFIG.InteractionTimeout do
+            and not isCompleted(nearest)
+            and os.clock() - start < CONFIG.MachineTimeout do
                 task.wait(0.5)
             end
 
-            if not isCompleted(machine) and machine.Parent then
-                FarmStatus.Text = "AGUARDANDO SKILLCHECK MANUAL"
-                FarmTarget.Text = "TARGET: " .. machine.Name
+            if not isCompleted(nearest) then
+                FarmStatus.Text = "AGUARDANDO CONCLUSAO MANUAL"
+                FarmTarget.Text = "MAQUINA: " .. nearest.Name
 
-                -- Evita repetir a interacao indefinidamente.
-                return false
+                -- Nao avanca fingindo que a maquina foi concluida.
+                while State.AutoFarm
+                and not isCompleted(nearest) do
+                    task.wait(1)
+                end
             end
         end
     end
-
-    return true
 end
 
 --========================================================
--- AUTO FARM - ELEVADOR
+-- ENCONTRAR E ENTRAR NO ELEVADOR
 --========================================================
-
-local function nameLooksLikeElevator(instance)
-    local name = string.lower(instance.Name)
-
-    return string.find(name, "elevator")
-        or string.find(name, "elevador")
-        or string.find(name, "exit")
-        or string.find(name, "saida")
-end
 
 local function findElevator()
-    for _, object in ipairs(
-        CollectionService:GetTagged(CONFIG.ElevatorTag)
-    ) do
-        local prompt = findPrompt(object)
+    local elevator = workspace:FindFirstChild(
+        CONFIG.ElevatorName,
+        true
+    )
 
-        if prompt then
-            return object, prompt
-        end
+    if elevator and (
+        elevator:IsA("Model")
+        or elevator:IsA("BasePart")
+        or elevator:IsA("Folder")
+    ) then
+        return elevator
     end
 
-    for _, object in ipairs(workspace:GetDescendants()) do
-        if object:IsA("ProximityPrompt") then
-            local parent = object.Parent
-
-            if parent and nameLooksLikeElevator(parent) then
-                return parent, object
-            end
-        end
-    end
-
-    return nil, nil
+    return nil
 end
 
-local function goToElevator(token)
-    local elevator, prompt = findElevator()
+local function enterElevator()
+    if not State.AutoFarm then return end
 
-    if not elevator or not prompt then
+    FarmStatus.Text = "PROCURANDO ELEVADOR"
+
+    local elevator = findElevator()
+
+    if not elevator then
         FarmStatus.Text = "ELEVADOR NAO ENCONTRADO"
-        FarmTarget.Text = "TARGET: NONE"
+        FarmTarget.Text = "TARGET: ELEVADOR"
         return
     end
 
-    if token ~= FarmToken or not State.AutoFarm then
+    local prompt = getPrompt(elevator)
+
+    if not prompt then
+        FarmStatus.Text = "PROMPT DO ELEVADOR NAO ENCONTRADO"
+        FarmTarget.Text = "TARGET: ELEVADOR"
         return
     end
 
+    FarmTarget.Text = "TARGET: ELEVADOR"
     FarmStatus.Text = "INDO PARA ELEVADOR"
-    FarmTarget.Text = "TARGET: " .. elevator.Name
 
-    if teleportToPrompt(prompt) then
-        FarmStatus.Text = "INTERAGINDO COM ELEVADOR"
-        activatePrompt(prompt)
-        task.wait(1)
-        FarmStatus.Text = "ELEVADOR ALCANCADO"
+    if teleportTo(elevator) then
+        task.wait(0.5)
+
+        if State.AutoFarm then
+            activatePrompt(elevator)
+            FarmStatus.Text = "INTERACAO COM ELEVADOR"
+        end
     end
 end
 
 --========================================================
--- AUTO FARM - CONTROLE PRINCIPAL
+-- CICLO DO AUTO FARM
 --========================================================
 
-local function runFarm(token)
-    FarmStatus.Text = "COLETANDO PESQUISAS"
+local function runAutoFarm()
+    if FarmRunning then return end
 
-    farmResearch(token)
+    FarmRunning = true
 
-    if not State.AutoFarm or token ~= FarmToken then
-        return
-    end
+    task.spawn(function()
+        local success, errorMessage = pcall(function()
+            FarmStatus.Text = "INICIANDO PESQUISAS"
+            farmResearch()
 
-    FarmStatus.Text = "PESQUISAS FINALIZADAS"
+            if not State.AutoFarm then return end
 
-    task.wait(0.5)
+            FarmStatus.Text = "INICIANDO MAQUINAS"
+            farmMachines()
 
-    FarmStatus.Text = "PROCURANDO MAQUINAS"
+            if not State.AutoFarm then return end
 
-    local machinesFinished = farmMachines(token)
+            FarmStatus.Text = "INDO PARA ELEVADOR"
+            enterElevator()
 
-    if not State.AutoFarm or token ~= FarmToken then
-        return
-    end
+            if State.AutoFarm then
+                FarmStatus.Text = "CICLO FINALIZADO"
+            end
+        end)
 
-    if not machinesFinished then
-        return
-    end
+        if not success then
+            warn("[NIGHTFALL AUTO FARM] " .. tostring(errorMessage))
+            FarmStatus.Text = "ERRO NO AUTO FARM"
+        end
 
-    if getRemaining(CONFIG.MachineTag) > 0 then
-        FarmStatus.Text = "AINDA EXISTEM MAQUINAS"
-        return
-    end
-
-    FarmStatus.Text = "TODAS AS MAQUINAS PRONTAS"
-
-    task.wait(0.5)
-
-    goToElevator(token)
+        FarmRunning = false
+    end)
 end
 
 makeToggle(Farm, "AutoFarm", function(enabled)
-    FarmToken += 1
-    local token = FarmToken
-
     if enabled then
-        FarmStatus.Text = "INICIANDO AUTO FARM"
-        FarmTarget.Text = "TARGET: PROCURANDO"
-
-        task.spawn(function()
-            local success, err = pcall(function()
-                runFarm(token)
-            end)
-
-            if not success then
-                warn("[NIGHTFALL FARM ERROR]", err)
-
-                if token == FarmToken then
-                    FarmStatus.Text = "ERRO NO AUTO FARM"
-                end
-            end
-        end)
+        FarmStatus.Text = "STATUS: INICIANDO"
+        runAutoFarm()
     else
         FarmStatus.Text = "STATUS: OFF"
         FarmTarget.Text = "TARGET: NONE"
     end
 end)
+
+makeButton(Farm, "REINICIAR AUTO FARM", function()
+    if State.AutoFarm then
+        FarmStatus.Text = "REINICIANDO..."
+        State.AutoFarm = false
+        task.wait(0.2)
+        State.AutoFarm = true
+        runAutoFarm()
+    end
+end)
+
+makeLabel(Farm, "ORDEM: PESQUISAS > MAQUINAS > ELEVADOR")
+makeLabel(Farm, "ELEVADOR: " .. CONFIG.ElevatorName)
 
 --========================================================
 -- SETTINGS
@@ -1121,7 +1139,7 @@ makeButton(Settings, "RETURN HOME", function()
     openPage("HOME")
 end)
 
-makeLabel(Settings, "NIGHTFALL PANEL v2.3")
+makeLabel(Settings, "NIGHTFALL PANEL v2.4")
 makeLabel(Settings, "Designed for your own Roblox experience.")
 
 --========================================================
@@ -1158,13 +1176,15 @@ task.spawn(function()
 end)
 
 for _, tag in ipairs({
-    "NightfallTwisted",
+    CONFIG.TwistedTag,
     CONFIG.ItemTag,
     CONFIG.MachineTag
 }) do
-    CollectionService:GetInstanceRemovedSignal(tag):Connect(function(object)
-        clearESP(object)
-    end)
+    CollectionService:GetInstanceRemovedSignal(tag):Connect(
+        function(object)
+            clearESP(object)
+        end
+    )
 end
 
 Players.PlayerAdded:Connect(function()
@@ -1179,4 +1199,4 @@ end)
 
 openPage("HOME")
 
-print("[NIGHTFALL PANEL v2.3] LOADED")
+print("[NIGHTFALL PANEL v2.4] LOADED")
