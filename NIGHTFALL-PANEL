@@ -1,195 +1,448 @@
 
---========================================================
--- NIGHTFALL PANEL v3.2
--- Roblox Studio | LocalScript
---========================================================
+--[[
+    NIGHTFALL PANEL v3.3
+    Para uso na própria experiência Roblox Studio.
 
+    Tags:
+    Capsule
+    Twisted / NightfallTwisted
+    Machine / NightfallMachine
+
+    Elevador:
+    Nome: Elevador
+]]
+
+-- SERVICES
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 local UserInputService = game:GetService("UserInputService")
 
 local Player = Players.LocalPlayer
-local PlayerGui = Player:WaitForChild("PlayerGui")
 
---========================================================
--- CONFIG
---========================================================
-
+-- CONFIGURATION
 local CONFIG = {
-    Speed = 30,
+    CapsuleTags = {"Capsule"},
+    TwistedTags = {"Twisted", "NightfallTwisted"},
+    MachineTags = {"Machine", "NightfallMachine"},
+    ElevatorName = "Elevador",
+
+    DefaultSpeed = 30,
     MinSpeed = 16,
     MaxSpeed = 100,
 
-    ResearchTag = "Research",
-    TwistedTag = "Twisted",
-    MachineTag = "Machine",
-
-    ElevatorName = "Elevador",
-
-    TeleportHeight = 3,
-    InteractionDelay = 1,
-    MachineWait = 3,
+    ESPRefresh = 1,
+    FarmDelay = 1.5,
+    InteractionDistance = 10
 }
 
-local C = {
-    Background = Color3.fromRGB(13, 13, 23),
-    Panel = Color3.fromRGB(22, 22, 38),
-    Element = Color3.fromRGB(36, 36, 56),
-    Purple = Color3.fromRGB(135, 75, 255),
-    Cyan = Color3.fromRGB(50, 210, 255),
-    Green = Color3.fromRGB(65, 220, 140),
-    Red = Color3.fromRGB(235, 75, 95),
-    Blue = Color3.fromRGB(65, 115, 255),
-    White = Color3.fromRGB(245, 245, 255),
-    Gray = Color3.fromRGB(145, 145, 165),
-}
-
+-- STATE
 local State = {
     PlayerESP = false,
+    CapsuleESP = false,
     TwistedESP = false,
-    ResearchESP = false,
     MachineESP = false,
+
     AutoFarm = false,
-    Speed = false,
-    Noclip = false,
+    Speed = CONFIG.DefaultSpeed,
+    Noclip = false
 }
 
-local CurrentSpeed = CONFIG.Speed
-local OriginalSpeed = 16
+local processed = {}
+local espObjects = {}
+local currentFarmStatus = "Desativado"
 
-local ESPObjects = {}
-local SavedCollisions = {}
-local FarmRunning = false
+-- CHARACTER
+local Character
+local Humanoid
+local Root
 
---========================================================
--- LIMPAR PAINEL ANTIGO
---========================================================
-
-local old = PlayerGui:FindFirstChild("NightfallPanel")
-if old then
-    old:Destroy()
+local function updateCharacter()
+    Character = Player.Character
+    Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
+    Root = Character and Character:FindFirstChild("HumanoidRootPart")
 end
 
---========================================================
--- INTERFACE
---========================================================
+Player.CharacterAdded:Connect(function()
+    task.wait(1)
+    updateCharacter()
+end)
 
-local function create(class, properties, parent)
-    local obj = Instance.new(class)
+updateCharacter()
 
-    for key, value in pairs(properties) do
-        obj[key] = value
+-- HELPERS
+local function hasAnyTag(object, tags)
+    for _, tag in ipairs(tags) do
+        if CollectionService:HasTag(object, tag) then
+            return true
+        end
+    end
+    return false
+end
+
+local function getTaggedObjects(tags)
+    local result = {}
+    local added = {}
+
+    for _, tag in ipairs(tags) do
+        for _, object in ipairs(CollectionService:GetTagged(tag)) do
+            if object and object:IsDescendantOf(workspace)
+                and not added[object] then
+
+                added[object] = true
+                table.insert(result, object)
+            end
+        end
     end
 
-    obj.Parent = parent
-    return obj
+    return result
 end
 
-local function round(obj, radius)
-    create("UICorner", {
-        CornerRadius = UDim.new(0, radius)
-    }, obj)
+local function getObjectPart(object)
+    if object:IsA("BasePart") then
+        return object
+    end
+
+    if object:IsA("Model") then
+        return object.PrimaryPart
+            or object:FindFirstChildWhichIsA("BasePart", true)
+    end
+
+    return object:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local Screen = create("ScreenGui", {
-    Name = "NightfallPanel",
-    ResetOnSpawn = false,
-    IgnoreGuiInset = true,
-    DisplayOrder = 100,
-    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-}, PlayerGui)
+local function getPrompt(object)
+    if object:IsA("ProximityPrompt") then
+        return object
+    end
 
-local Main = create("Frame", {
-    Name = "Main",
-    Size = UDim2.fromOffset(580, 420),
-    Position = UDim2.new(0.5, -290, 0.5, -210),
-    BackgroundColor3 = C.Background,
-    BorderSizePixel = 0,
-    ClipsDescendants = true,
-}, Screen)
+    return object:FindFirstChildWhichIsA("ProximityPrompt", true)
+end
 
-round(Main, 12)
+local function getDistance(object)
+    if not Root then return math.huge end
 
-create("UIStroke", {
-    Color = C.Purple,
-    Thickness = 2,
-}, Main)
+    local part = getObjectPart(object)
+    if not part then return math.huge end
 
-local Header = create("Frame", {
-    Size = UDim2.new(1, 0, 0, 60),
-    BackgroundColor3 = C.Panel,
-    BorderSizePixel = 0,
-}, Main)
+    return (Root.Position - part.Position).Magnitude
+end
 
-round(Header, 12)
+local function getCompleted(object)
+    local attributes = {
+        "Completed",
+        "IsCompleted",
+        "Finished",
+        "IsFinished",
+        "Collected",
+        "IsCollected"
+    }
 
-create("TextLabel", {
-    Size = UDim2.new(1, -100, 0, 30),
-    Position = UDim2.fromOffset(18, 5),
-    BackgroundTransparency = 1,
-    Text = "NIGHTFALL PANEL",
-    TextColor3 = C.White,
-    TextSize = 21,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, Header)
+    for _, attribute in ipairs(attributes) do
+        if object:GetAttribute(attribute) == true then
+            return true
+        end
+    end
 
-create("TextLabel", {
-    Size = UDim2.new(1, -100, 0, 17),
-    Position = UDim2.fromOffset(19, 35),
-    BackgroundTransparency = 1,
-    Text = "ADVANCED GAME CONTROL v3.2",
-    TextColor3 = C.Cyan,
-    TextSize = 9,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, Header)
+    for _, descendant in ipairs(object:GetDescendants()) do
+        if descendant:IsA("BoolValue") then
+            for _, attribute in ipairs(attributes) do
+                if descendant.Name == attribute
+                    and descendant.Value == true then
+                    return true
+                end
+            end
+        end
+    end
 
-local Minimize = create("TextButton", {
-    Size = UDim2.fromOffset(36, 32),
-    Position = UDim2.new(1, -46, 0, 13),
-    BackgroundColor3 = C.Element,
-    Text = "—",
-    TextColor3 = C.White,
-    TextSize = 19,
-    Font = Enum.Font.GothamBold,
-}, Header)
+    return false
+end
 
-round(Minimize, 7)
+-- GUI
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "NightfallPanel"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = Player:WaitForChild("PlayerGui")
 
-local Reopen = create("TextButton", {
-    Size = UDim2.fromOffset(130, 42),
-    Position = UDim2.new(0, 15, 0.5, -21),
-    BackgroundColor3 = C.Purple,
-    Text = "NIGHTFALL",
-    TextColor3 = C.White,
-    TextSize = 14,
-    Font = Enum.Font.GothamBold,
-    Visible = false,
-}, Screen)
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Size = UDim2.fromOffset(540, 390)
+Main.Position = UDim2.new(0.5, -270, 0.5, -195)
+Main.BackgroundColor3 = Color3.fromRGB(19, 17, 29)
+Main.BorderSizePixel = 0
+Main.Parent = ScreenGui
 
-round(Reopen, 9)
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(139, 75, 255)
+Stroke.Thickness = 1.5
+Stroke.Parent = Main
+
+local Top = Instance.new("Frame")
+Top.Size = UDim2.new(1, 0, 0, 48)
+Top.BackgroundColor3 = Color3.fromRGB(31, 25, 48)
+Top.BorderSizePixel = 0
+Top.Parent = Main
+
+Instance.new("UICorner", Top).CornerRadius = UDim.new(0, 12)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -100, 1, 0)
+Title.Position = UDim2.fromOffset(15, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "NIGHTFALL PANEL  |  v3.3"
+Title.TextColor3 = Color3.fromRGB(210, 180, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 16
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Top
+
+local Minimize = Instance.new("TextButton")
+Minimize.Size = UDim2.fromOffset(35, 30)
+Minimize.Position = UDim2.new(1, -45, 0, 9)
+Minimize.BackgroundColor3 = Color3.fromRGB(100, 55, 160)
+Minimize.Text = "—"
+Minimize.TextColor3 = Color3.new(1, 1, 1)
+Minimize.Font = Enum.Font.GothamBold
+Minimize.TextSize = 18
+Minimize.Parent = Top
+Instance.new("UICorner", Minimize).CornerRadius = UDim.new(0, 6)
+
+local Restore = Instance.new("TextButton")
+Restore.Size = UDim2.fromOffset(110, 35)
+Restore.Position = UDim2.new(0, 15, 0, 15)
+Restore.BackgroundColor3 = Color3.fromRGB(100, 55, 160)
+Restore.Text = "NIGHTFALL"
+Restore.TextColor3 = Color3.new(1, 1, 1)
+Restore.Font = Enum.Font.GothamBold
+Restore.TextSize = 13
+Restore.Visible = false
+Restore.Parent = ScreenGui
+Instance.new("UICorner", Restore).CornerRadius = UDim.new(0, 8)
+
+local Sidebar = Instance.new("Frame")
+Sidebar.Position = UDim2.fromOffset(10, 58)
+Sidebar.Size = UDim2.fromOffset(125, 320)
+Sidebar.BackgroundColor3 = Color3.fromRGB(27, 23, 40)
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = Main
+Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 8)
+
+local Content = Instance.new("Frame")
+Content.Position = UDim2.fromOffset(145, 58)
+Content.Size = UDim2.new(1, -155, 1, -68)
+Content.BackgroundColor3 = Color3.fromRGB(24, 21, 35)
+Content.BorderSizePixel = 0
+Content.Parent = Main
+Instance.new("UICorner", Content).CornerRadius = UDim.new(0, 8)
+
+local Pages = {}
+local CurrentPage
+
+local function createPage(name)
+    local page = Instance.new("ScrollingFrame")
+    page.Name = name
+    page.Size = UDim2.fromScale(1, 1)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 4
+    page.ScrollBarImageColor3 = Color3.fromRGB(150, 95, 255)
+    page.CanvasSize = UDim2.new()
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.Parent = Content
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 8)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = page
+
+    local padding = Instance.new("UIPadding")
+    padding.PaddingTop = UDim.new(0, 10)
+    padding.PaddingLeft = UDim.new(0, 10)
+    padding.PaddingRight = UDim.new(0, 10)
+    padding.PaddingBottom = UDim.new(0, 10)
+    padding.Parent = page
+
+    Pages[name] = page
+    return page
+end
+
+local function showPage(name)
+    for pageName, page in pairs(Pages) do
+        page.Visible = pageName == name
+    end
+    CurrentPage = name
+end
+
+local function createTab(name, position)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1, -12, 0, 38)
+    button.Position = UDim2.fromOffset(6, position)
+    button.BackgroundColor3 = Color3.fromRGB(43, 34, 61)
+    button.Text = name
+    button.TextColor3 = Color3.fromRGB(225, 210, 255)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 12
+    button.Parent = Sidebar
+    Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
+
+    button.MouseButton1Click:Connect(function()
+        showPage(name)
+    end)
+end
+
+local function createLabel(parent, text)
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 0, 30)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(190, 170, 220)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = parent
+    return label
+end
+
+local function createButton(parent, text, callback)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1, 0, 0, 38)
+    button.BackgroundColor3 = Color3.fromRGB(49, 39, 68)
+    button.TextColor3 = Color3.fromRGB(235, 225, 255)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 13
+    button.Text = text
+    button.Parent = parent
+
+    Instance.new("UICorner", button).CornerRadius = UDim.new(0, 7)
+
+    button.MouseButton1Click:Connect(callback)
+    return button
+end
+
+local function createToggle(parent, title, stateKey)
+    local button
+
+    local function refresh()
+        local enabled = State[stateKey]
+        button.Text = title .. " : " .. (enabled and "ON" or "OFF")
+        button.BackgroundColor3 = enabled
+            and Color3.fromRGB(83, 48, 135)
+            or Color3.fromRGB(49, 39, 68)
+    end
+
+    button = createButton(parent, "", function()
+        State[stateKey] = not State[stateKey]
+        refresh()
+    end)
+
+    refresh()
+    return button
+end
+
+-- PAGES
+local Home = createPage("HOME")
+local ESP = createPage("ESP")
+local Farm = createPage("AUTO FARM")
+local Movement = createPage("MOVEMENT")
+local Settings = createPage("SETTINGS")
+
+createTab("HOME", 8)
+createTab("ESP", 52)
+createTab("AUTO FARM", 96)
+createTab("MOVEMENT", 140)
+createTab("SETTINGS", 184)
+
+showPage("HOME")
+
+-- HOME
+createLabel(Home, "Bem-vindo ao NIGHTFALL PANEL")
+local FarmStatus = createLabel(Home, "Auto Farm: Desativado")
+local ESPStatus = createLabel(Home, "ESP: 0 objetos")
+local SpeedStatus = createLabel(Home, "Speed: 30")
+
+createLabel(Home, "Painel de controle da sua experiência.")
+
+-- ESP
+createLabel(ESP, "ESP PLAYERS")
+createToggle(ESP, "ESP Players", "PlayerESP")
+
+createLabel(ESP, "ESP WORLD")
+createToggle(ESP, "ESP Capsule", "CapsuleESP")
+createToggle(ESP, "ESP Twisted", "TwistedESP")
+createToggle(ESP, "ESP Machine", "MachineESP")
+
+-- AUTO FARM
+createLabel(Farm, "AUTOMATIC FARM")
+createToggle(Farm, "Auto Farm", "AutoFarm")
+createLabel(Farm, "Ordem: Capsules > Machines > Elevador")
+createLabel(Farm, "Interação por ProximityPrompt (E).")
+
+createButton(Farm, "Limpar objetos processados", function()
+    table.clear(processed)
+    currentFarmStatus = "Lista reiniciada"
+end)
+
+-- MOVEMENT
+createLabel(Movement, "MOVEMENT")
+createToggle(Movement, "Noclip", "Noclip")
+
+createLabel(Movement, "Velocidade")
+
+local SpeedInput = Instance.new("TextBox")
+SpeedInput.Size = UDim2.new(1, 0, 0, 38)
+SpeedInput.BackgroundColor3 = Color3.fromRGB(43, 34, 61)
+SpeedInput.TextColor3 = Color3.new(1, 1, 1)
+SpeedInput.PlaceholderText = "Digite de 16 até 100"
+SpeedInput.Text = tostring(CONFIG.DefaultSpeed)
+SpeedInput.Font = Enum.Font.Gotham
+SpeedInput.TextSize = 14
+SpeedInput.Parent = Movement
+Instance.new("UICorner", SpeedInput).CornerRadius = UDim.new(0, 7)
+
+createButton(Movement, "Aplicar velocidade", function()
+    local value = tonumber(SpeedInput.Text)
+
+    if value then
+        State.Speed = math.clamp(
+            value,
+            CONFIG.MinSpeed,
+            CONFIG.MaxSpeed
+        )
+    end
+end)
+
+-- SETTINGS
+createLabel(Settings, "NIGHTFALL PANEL")
+createLabel(Settings, "Versão 3.3")
+createLabel(Settings, "Tags configuradas:")
+createLabel(Settings, "Capsule | Twisted | Machine")
+createLabel(Settings, "NightfallTwisted | NightfallMachine")
+
+-- MINIMIZE
+local minimized = false
 
 Minimize.MouseButton1Click:Connect(function()
+    minimized = true
     Main.Visible = false
-    Reopen.Visible = true
+    Restore.Visible = true
 end)
 
-Reopen.MouseButton1Click:Connect(function()
+Restore.MouseButton1Click:Connect(function()
+    minimized = false
     Main.Visible = true
-    Reopen.Visible = false
+    Restore.Visible = false
 end)
 
--- ARRASTAR
-
+-- DRAG
 local dragging = false
 local dragStart
 local startPosition
 
-Header.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then
+Top.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
         dragging = true
         dragStart = input.Position
         startPosition = Main.Position
@@ -197,10 +450,7 @@ Header.InputBegan:Connect(function(input)
 end)
 
 UserInputService.InputChanged:Connect(function(input)
-    if dragging and (
-        input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch
-    ) then
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
         local delta = input.Position - dragStart
 
         Main.Position = UDim2.new(
@@ -213,854 +463,257 @@ UserInputService.InputChanged:Connect(function(input)
 end)
 
 UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
         dragging = false
     end
 end)
 
---========================================================
--- PAGINAS
---========================================================
+-- ESP SYSTEM
+local function removeESP(object)
+    local highlight = espObjects[object]
 
-local Sidebar = create("Frame", {
-    Size = UDim2.new(0, 145, 1, -70),
-    Position = UDim2.fromOffset(0, 65),
-    BackgroundColor3 = C.Panel,
-    BorderSizePixel = 0,
-}, Main)
-
-create("UIListLayout", {
-    Padding = UDim.new(0, 9),
-    HorizontalAlignment = Enum.HorizontalAlignment.Center,
-    SortOrder = Enum.SortOrder.LayoutOrder,
-}, Sidebar)
-
-create("UIPadding", {
-    PaddingTop = UDim.new(0, 12),
-}, Sidebar)
-
-local Content = create("Frame", {
-    Size = UDim2.new(1, -155, 1, -75),
-    Position = UDim2.fromOffset(150, 65),
-    BackgroundTransparency = 1,
-    ClipsDescendants = true,
-}, Main)
-
-local Pages = {}
-local Tabs = {}
-local ToggleSetters = {}
-
-local function createPage(name)
-    local page = create("ScrollingFrame", {
-        Name = name,
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 4,
-        ScrollBarImageColor3 = C.Purple,
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        Visible = false,
-    }, Content)
-
-    create("UIListLayout", {
-        Padding = UDim.new(0, 10),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, page)
-
-    create("UIPadding", {
-        PaddingTop = UDim.new(0, 10),
-        PaddingLeft = UDim.new(0, 10),
-        PaddingRight = UDim.new(0, 10),
-        PaddingBottom = UDim.new(0, 12),
-    }, page)
-
-    Pages[name] = page
-    return page
-end
-
-local function openPage(name)
-    for pageName, page in pairs(Pages) do
-        page.Visible = pageName == name
-    end
-
-    for tabName, tab in pairs(Tabs) do
-        tab.BackgroundColor3 =
-            tabName == name and C.Purple or C.Element
-
-        tab.TextColor3 =
-            tabName == name and C.White or C.Gray
+    if highlight then
+        highlight:Destroy()
+        espObjects[object] = nil
     end
 end
 
-local function createTab(name, order)
-    local tab = create("TextButton", {
-        Name = "Tab_" .. name,
-        Size = UDim2.new(1, -16, 0, 40),
-        BackgroundColor3 = C.Element,
-        Text = name,
-        TextColor3 = C.Gray,
-        TextSize = 11,
-        Font = Enum.Font.GothamBold,
-        LayoutOrder = order,
-    }, Sidebar)
-
-    round(tab, 8)
-    Tabs[name] = tab
-
-    local page = createPage(name)
-
-    tab.MouseButton1Click:Connect(function()
-        openPage(name)
-    end)
-
-    return page
-end
-
-local Home = createTab("HOME", 1)
-local ESP = createTab("ESP", 2)
-local Farm = createTab("AUTO FARM", 3)
-local Movement = createTab("MOVEMENT", 4)
-local Settings = createTab("SETTINGS", 5)
-
---========================================================
--- COMPONENTES
---========================================================
-
-local function makeLabel(parent, text)
-    return create("TextLabel", {
-        Size = UDim2.new(1, -5, 0, 30),
-        BackgroundTransparency = 1,
-        Text = text,
-        TextColor3 = C.Cyan,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextWrapped = true,
-    }, parent)
-end
-
-local function makeButton(parent, text, callback)
-    local button = create("TextButton", {
-        Size = UDim2.new(1, -5, 0, 42),
-        BackgroundColor3 = C.Element,
-        Text = text,
-        TextColor3 = C.White,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-    }, parent)
-
-    round(button, 8)
-    button.MouseButton1Click:Connect(callback)
-    return button
-end
-
-local function makeToggle(parent, name, callback)
-    local active = false
-
-    local button = create("TextButton", {
-        Size = UDim2.new(1, -5, 0, 42),
-        BackgroundColor3 = C.Red,
-        TextColor3 = C.White,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-    }, parent)
-
-    round(button, 8)
-
-    local function set(value, invoke)
-        active = value == true
-
-        button.Text = name .. "  |  " ..
-            (active and "ON" or "OFF")
-
-        button.BackgroundColor3 =
-            active and C.Purple or C.Red
-
-        State[name] = active
-
-        if invoke and callback then
-            callback(active)
-        end
+local function createESP(object, label, color)
+    if not object or not object:IsDescendantOf(workspace) then
+        return
     end
 
-    button.MouseButton1Click:Connect(function()
-        set(not active, true)
-    end)
-
-    set(false, false)
-    ToggleSetters[name] = set
-
-    return button
-end
-
---========================================================
--- HOME
---========================================================
-
-makeLabel(Home, "WELCOME TO NIGHTFALL")
-makeLabel(Home, "Painel de controle da sua experiencia.")
-
-local HomeStatus = makeLabel(Home, "STATUS: READY")
-local HomeSpeedStatus = makeLabel(Home, "SPEED: OFF")
-local HomeESPStatus = makeLabel(Home, "ESP ACTIVE: 0/4")
-
-makeButton(Home, "OPEN ESP", function()
-    openPage("ESP")
-end)
-
-makeButton(Home, "OPEN AUTO FARM", function()
-    openPage("AUTO FARM")
-end)
-
-makeButton(Home, "OPEN MOVEMENT", function()
-    openPage("MOVEMENT")
-end)
-
-makeButton(Home, "OPEN SETTINGS", function()
-    openPage("SETTINGS")
-end)
-
---========================================================
--- ESP
---========================================================
-
-local function getTargetPart(target)
-    if target:IsA("BasePart") then
-        return target
-    end
-
-    if target:IsA("Model") then
-        return target:FindFirstChild("HumanoidRootPart")
-            or target:FindFirstChild("Head")
-            or target.PrimaryPart
-            or target:FindFirstChildWhichIsA("BasePart", true)
-    end
-
-    return nil
-end
-
-local function clearESP(target)
-    local data = ESPObjects[target]
-    if not data then return end
-
-    if data.Highlight then
-        data.Highlight:Destroy()
-    end
-
-    if data.Billboard then
-        data.Billboard:Destroy()
-    end
-
-    ESPObjects[target] = nil
-end
-
-local function addESP(target, text, color)
-    if not target or not target.Parent then return end
-    if ESPObjects[target] then return end
-
-    local part = getTargetPart(target)
+    local part = getObjectPart(object)
     if not part then return end
 
-    local highlight = create("Highlight", {
-        Adornee = target,
-        FillColor = color,
-        OutlineColor = C.White,
-        FillTransparency = 0.75,
-        DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
-    }, target)
+    local existing = espObjects[object]
 
-    local billboard = create("BillboardGui", {
-        Size = UDim2.fromOffset(150, 28),
-        StudsOffset = Vector3.new(0, 3, 0),
-        AlwaysOnTop = true,
-        Adornee = part,
-    }, PlayerGui)
+    if existing and existing.Parent then
+        existing.Adornee = object
+        return
+    end
 
-    create("TextLabel", {
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        Text = text,
-        TextColor3 = color,
-        TextStrokeTransparency = 0,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-    }, billboard)
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "NightfallESP"
+    highlight.Adornee = object
+    highlight.FillColor = color
+    highlight.OutlineColor = Color3.new(1, 1, 1)
+    highlight.FillTransparency = 0.65
+    highlight.OutlineTransparency = 0
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.Parent = workspace
 
-    ESPObjects[target] = {
-        Highlight = highlight,
-        Billboard = billboard,
-    }
+    espObjects[object] = highlight
 end
 
 local function refreshESP()
-    for target in pairs(ESPObjects) do
-        clearESP(target)
+    local active = {}
+
+    local function addObjects(objects, enabled, color)
+        if not enabled then return end
+
+        for _, object in ipairs(objects) do
+            if object:IsA("Model") or object:IsA("BasePart") then
+                active[object] = color
+            end
+        end
+    end
+
+    addObjects(getTaggedObjects(CONFIG.CapsuleTags),
+        State.CapsuleESP, Color3.fromRGB(60, 220, 255))
+
+    addObjects(getTaggedObjects(CONFIG.TwistedTags),
+        State.TwistedESP, Color3.fromRGB(255, 65, 85))
+
+    addObjects(getTaggedObjects(CONFIG.MachineTags),
+        State.MachineESP, Color3.fromRGB(255, 210, 60))
+
+    for object, color in pairs(active) do
+        createESP(object, object.Name, color)
     end
 
     if State.PlayerESP then
-        for _, other in ipairs(Players:GetPlayers()) do
-            if other ~= Player and other.Character then
-                addESP(other.Character, other.Name, C.Cyan)
+        for _, target in ipairs(Players:GetPlayers()) do
+            if target ~= Player and target.Character then
+                active[target.Character] = Color3.fromRGB(90, 255, 130)
+                createESP(
+                    target.Character,
+                    target.Name,
+                    Color3.fromRGB(90, 255, 130)
+                )
             end
         end
     end
 
-    local groups = {
-        {
-            Tag = CONFIG.TwistedTag,
-            StateName = "TwistedESP",
-            Text = "TWISTED",
-            Color = C.Red,
-        },
-        {
-            Tag = CONFIG.ResearchTag,
-            StateName = "ResearchESP",
-            Text = "RESEARCH",
-            Color = C.Green,
-        },
-        {
-            Tag = CONFIG.MachineTag,
-            StateName = "MachineESP",
-            Text = "MACHINE",
-            Color = C.Blue,
-        },
-    }
-
-    for _, group in ipairs(groups) do
-        if State[group.StateName] then
-            for _, object in ipairs(CollectionService:GetTagged(group.Tag)) do
-                addESP(object, group.Text, group.Color)
-            end
+    for object in pairs(espObjects) do
+        if not active[object] or not object:IsDescendantOf(workspace) then
+            removeESP(object)
         end
     end
-end
 
-makeLabel(ESP, "ESP CONTROLS")
-makeToggle(ESP, "PlayerESP", refreshESP)
-makeToggle(ESP, "TwistedESP", refreshESP)
-makeToggle(ESP, "ResearchESP", refreshESP)
-makeToggle(ESP, "MachineESP", refreshESP)
-
-makeLabel(ESP, "RESEARCH TAG: Research")
-
---========================================================
--- MOVEMENT
---========================================================
-
-local function getHumanoid()
-    local character = Player.Character
-    if not character then return nil end
-
-    return character:FindFirstChildOfClass("Humanoid")
-end
-
-local function applySpeed()
-    if not State.Speed then return end
-
-    local humanoid = getHumanoid()
-    if humanoid then
-        humanoid.WalkSpeed = CurrentSpeed
+    local count = 0
+    for _ in pairs(active) do
+        count += 1
     end
+
+    ESPStatus.Text = "ESP: " .. count .. " objetos"
 end
 
-local function setSpeed(enabled)
-    local humanoid = getHumanoid()
-
-    if enabled then
-        if humanoid then
-            OriginalSpeed = humanoid.WalkSpeed
-        end
-
-        applySpeed()
-        HomeSpeedStatus.Text = "SPEED: ON (" .. CurrentSpeed .. ")"
-    else
-        if humanoid then
-            humanoid.WalkSpeed = OriginalSpeed
-        end
-
-        HomeSpeedStatus.Text = "SPEED: OFF"
+task.spawn(function()
+    while ScreenGui.Parent do
+        refreshESP()
+        task.wait(CONFIG.ESPRefresh)
     end
-end
-
-makeLabel(Movement, "MOVEMENT CONTROLS")
-
-local SpeedDisplay = makeLabel(
-    Movement,
-    "CURRENT SPEED: " .. CurrentSpeed
-)
-
-makeToggle(Movement, "Speed", setSpeed)
-
-makeButton(Movement, "SPEED +5", function()
-    CurrentSpeed = math.clamp(
-        CurrentSpeed + 5,
-        CONFIG.MinSpeed,
-        CONFIG.MaxSpeed
-    )
-
-    SpeedDisplay.Text = "CURRENT SPEED: " .. CurrentSpeed
-    applySpeed()
 end)
 
-makeButton(Movement, "SPEED -5", function()
-    CurrentSpeed = math.clamp(
-        CurrentSpeed - 5,
-        CONFIG.MinSpeed,
-        CONFIG.MaxSpeed
-    )
-
-    SpeedDisplay.Text = "CURRENT SPEED: " .. CurrentSpeed
-    applySpeed()
-end)
-
-makeButton(Movement, "RESET SPEED", function()
-    CurrentSpeed = CONFIG.Speed
-    SpeedDisplay.Text = "CURRENT SPEED: " .. CurrentSpeed
-    applySpeed()
-end)
-
+-- MOVEMENT SYSTEM
 RunService.Heartbeat:Connect(function()
-    if State.Speed then
-        applySpeed()
+    updateCharacter()
+
+    if Humanoid then
+        Humanoid.WalkSpeed = State.Speed
+        SpeedStatus.Text = "Speed: " .. State.Speed
     end
 end)
-
-Player.CharacterAdded:Connect(function(character)
-    local humanoid = character:WaitForChild("Humanoid")
-    OriginalSpeed = humanoid.WalkSpeed
-
-    if State.Speed then
-        task.wait(0.2)
-        applySpeed()
-    end
-end)
-
--- NOCLIP
-
-local function setNoclip(enabled)
-    if not enabled then
-        for part, original in pairs(SavedCollisions) do
-            if part and part.Parent then
-                part.CanCollide = original
-            end
-        end
-
-        table.clear(SavedCollisions)
-    end
-end
 
 RunService.Stepped:Connect(function()
-    if not State.Noclip then return end
+    if not Character then return end
 
-    local character = Player.Character
-    if not character then return end
-
-    for _, part in ipairs(character:GetDescendants()) do
+    for _, part in ipairs(Character:GetDescendants()) do
         if part:IsA("BasePart") then
-            if SavedCollisions[part] == nil then
-                SavedCollisions[part] = part.CanCollide
-            end
-
-            part.CanCollide = false
+            part.CanCollide = not State.Noclip
         end
     end
 end)
 
-Player.CharacterAdded:Connect(function()
-    table.clear(SavedCollisions)
-end)
+-- INTERACTION
+local function activatePrompt(object)
+    local prompt = getPrompt(object)
 
-makeToggle(Movement, "Noclip", setNoclip)
-
---========================================================
--- AUTO FARM - PESQUISAS E MAQUINAS
---========================================================
-
-makeLabel(Farm, "AUTO FARM CONTROLS")
-
-local FarmStatus = makeLabel(Farm, "STATUS: OFF")
-local FarmTarget = makeLabel(Farm, "TARGET: NONE")
-
-local function getRoot()
-    local character = Player.Character
-    if not character then return nil end
-
-    return character:FindFirstChild("HumanoidRootPart")
-end
-
-local function getPrompt(object)
-    if object:IsA("ProximityPrompt") then
-        return object
+    if not prompt or not prompt.Enabled then
+        return false
     end
 
-    return object:FindFirstChildWhichIsA("ProximityPrompt", true)
-end
+    if not Root then return false end
 
-local function getCompleted(object)
-    for _, name in ipairs({
-        "Completed",
-        "IsCompleted",
-        "Finished",
-        "IsFinished",
-        "Collected",
-        "IsCollected",
-    }) do
-        if object:GetAttribute(name) == true then
-            return true
-        end
+    local part = getObjectPart(object)
+    if not part then return false end
 
-        local value = object:FindFirstChild(name, true)
-
-        if value and value:IsA("BoolValue") and value.Value then
-            return true
-        end
+    if getDistance(object) > CONFIG.InteractionDistance then
+        return false
     end
 
-    return false
+    -- InputHoldBegin/End não substitui a validação do servidor.
+    local success = pcall(function()
+        prompt:InputHoldBegin()
+        task.wait(math.max(prompt.HoldDuration, 0.1))
+        prompt:InputHoldEnd()
+    end)
+
+    return success
 end
 
+local function moveToObject(object)
+    updateCharacter()
+
+    if not Root then return false end
+
+    local part = getObjectPart(object)
+    if not part then return false end
+
+    -- Movimento local: o servidor pode corrigir a posição.
+    Root.CFrame = part.CFrame * CFrame.new(0, 0, 3)
+    task.wait(0.4)
+
+    return true
+end
+
+-- FARM SYSTEM
 local function findElevator()
     for _, object in ipairs(workspace:GetDescendants()) do
-        if object.Name == CONFIG.ElevatorName
-        and (object:IsA("Model") or object:IsA("BasePart")) then
-            return object
+        if object.Name == CONFIG.ElevatorName then
+            if object:IsA("Model") or object:IsA("BasePart") then
+                return object
+            end
         end
     end
 
     return nil
 end
 
-local function moveToObject(object)
-    local root = getRoot()
-    local part = getTargetPart(object)
+local function processObjects(tags, status)
+    local objects = getTaggedObjects(tags)
 
-    if not root or not part then
-        return false
-    end
+    for _, object in ipairs(objects) do
+        if not State.AutoFarm then return end
 
-    root.CFrame = part.CFrame + Vector3.new(
-        0,
-        CONFIG.TeleportHeight,
-        0
-    )
+        if object.Parent
+            and not processed[object]
+            and not getCompleted(object) then
 
-    task.wait(0.3)
-    return true
-end
+            currentFarmStatus = status .. ": " .. object.Name
 
-local function activateE(object)
-    local prompt = getPrompt(object)
+            local part = getObjectPart(object)
+            local prompt = getPrompt(object)
 
-    if not prompt then
-        return false, "PROMPT NAO ENCONTRADO"
-    end
+            if part and prompt and prompt.Enabled then
+                if moveToObject(object) then
+                    local activated = activatePrompt(object)
 
-    if not prompt.Enabled then
-        return false, "PROMPT DESATIVADO"
-    end
+                    if activated then
+                        -- Não marca como concluído automaticamente.
+                        -- Aguarda o servidor atualizar o objeto.
+                        task.wait(CONFIG.FarmDelay)
 
-    local root = getRoot()
-    local part = getTargetPart(object)
-
-    if not root or not part then
-        return false, "ALVO INVALIDO"
-    end
-
-    if (root.Position - part.Position).Magnitude >
-        prompt.MaxActivationDistance + 2 then
-        return false, "MUITO LONGE"
-    end
-
-    local success = pcall(function()
-        prompt:InputHoldBegin()
-
-        if prompt.HoldDuration > 0 then
-            task.wait(prompt.HoldDuration)
-        else
-            task.wait(0.1)
-        end
-
-        prompt:InputHoldEnd()
-    end)
-
-    return success, success and "E ATIVADO" or "ERRO AO INTERAGIR"
-end
-
-local function getTargets(tag)
-    local targets = {}
-
-    for _, object in ipairs(CollectionService:GetTagged(tag)) do
-        if object and object.Parent then
-            table.insert(targets, object)
-        end
-    end
-
-    return targets
-end
-
-local function findNearest(list)
-    local root = getRoot()
-    if not root then return nil end
-
-    local nearest
-    local nearestDistance = math.huge
-
-    for _, object in ipairs(list) do
-        local part = getTargetPart(object)
-
-        if part then
-            local distance = (root.Position - part.Position).Magnitude
-
-            if distance < nearestDistance then
-                nearest = object
-                nearestDistance = distance
+                        if getCompleted(object) or not object:IsDescendantOf(workspace) then
+                            processed[object] = true
+                        end
+                    end
+                end
             end
         end
     end
-
-    return nearest
 end
-
--- COLETAR PESQUISAS
-
-local function processResearch()
-    local processed = {}
-
-    while State.AutoFarm do
-        local available = {}
-
-        for _, research in ipairs(getTargets(CONFIG.ResearchTag)) do
-            if not processed[research]
-            and not getCompleted(research) then
-                table.insert(available, research)
-            end
-        end
-
-        local research = findNearest(available)
-
-        if not research then
-            FarmStatus.Text = "STATUS: RESEARCH CONCLUIDAS"
-            break
-        end
-
-        FarmTarget.Text = "TARGET: " .. research.Name
-        FarmStatus.Text = "STATUS: COLLECTING RESEARCH"
-
-        if moveToObject(research) then
-            local success, message = activateE(research)
-
-            FarmStatus.Text = success
-                and "STATUS: RESEARCH INTERACTED"
-                or "STATUS: " .. message
-        end
-
-        processed[research] = true
-        task.wait(CONFIG.InteractionDelay)
-    end
-end
-
--- FAZER MAQUINAS
-
-local function processMachines()
-    local processed = {}
-
-    while State.AutoFarm do
-        local available = {}
-
-        for _, machine in ipairs(getTargets(CONFIG.MachineTag)) do
-            if not processed[machine] and not getCompleted(machine) then
-                table.insert(available, machine)
-            end
-        end
-
-        local machine = findNearest(available)
-
-        if not machine then
-            FarmStatus.Text = "STATUS: MACHINES CONCLUIDAS"
-            break
-        end
-
-        FarmTarget.Text = "TARGET: " .. machine.Name
-        FarmStatus.Text = "STATUS: INTERACTING WITH MACHINE"
-
-        if moveToObject(machine) then
-            local success, message = activateE(machine)
-
-            if success then
-                FarmStatus.Text = "STATUS: E ACTIVATED"
-                task.wait(CONFIG.MachineWait)
-            else
-                FarmStatus.Text = "STATUS: " .. message
-            end
-        end
-
-        processed[machine] = true
-        task.wait(CONFIG.InteractionDelay)
-    end
-end
-
--- ELEVADOR
 
 local function processElevator()
     if not State.AutoFarm then return end
 
+    currentFarmStatus = "Procurando elevador"
+
     local elevator = findElevator()
 
     if not elevator then
-        FarmStatus.Text = "STATUS: ELEVADOR NAO ENCONTRADO"
+        currentFarmStatus = "Elevador não encontrado"
         return
     end
 
-    FarmTarget.Text = "TARGET: ELEVADOR"
-    FarmStatus.Text = "STATUS: GOING TO ELEVATOR"
+    currentFarmStatus = "Indo para o elevador"
 
     if moveToObject(elevator) then
-        local success, message = activateE(elevator)
-
-        FarmStatus.Text = success
-            and "STATUS: ELEVATOR ACTIVATED"
-            or "STATUS: " .. message
+        activatePrompt(elevator)
+        currentFarmStatus = "Elevador alcançado"
     end
 end
-
-local function startFarm()
-    if FarmRunning then return end
-
-    FarmRunning = true
-
-    task.spawn(function()
-        while State.AutoFarm do
-            FarmStatus.Text = "STATUS: COLLECTING RESEARCH"
-            processResearch()
-
-            if not State.AutoFarm then break end
-
-            FarmStatus.Text = "STATUS: DOING MACHINES"
-            processMachines()
-
-            if not State.AutoFarm then break end
-
-            processElevator()
-
-            task.wait(3)
-        end
-
-        FarmRunning = false
-
-        if not State.AutoFarm then
-            FarmStatus.Text = "STATUS: OFF"
-            FarmTarget.Text = "TARGET: NONE"
-        end
-    end)
-end
-
-makeToggle(Farm, "AutoFarm", function(enabled)
-    if enabled then
-        FarmStatus.Text = "STATUS: STARTING"
-        startFarm()
-    else
-        FarmStatus.Text = "STATUS: STOPPING"
-        FarmTarget.Text = "TARGET: NONE"
-    end
-end)
-
-makeLabel(Farm, "ORDER: RESEARCH > MACHINES > ELEVATOR")
-makeLabel(Farm, "SKILL CHECK: DISABLED")
-
---========================================================
--- SETTINGS
---========================================================
-
-makeLabel(Settings, "PANEL SETTINGS")
-
-makeButton(Settings, "DISABLE ALL ESP", function()
-    for _, name in ipairs({
-        "PlayerESP",
-        "TwistedESP",
-        "ResearchESP",
-        "MachineESP",
-    }) do
-        ToggleSetters[name](false, true)
-    end
-
-    refreshESP()
-end)
-
-makeButton(Settings, "RESTORE MOVEMENT", function()
-    ToggleSetters.Speed(false, true)
-    ToggleSetters.Noclip(false, true)
-end)
-
-makeButton(Settings, "DISABLE AUTO FARM", function()
-    ToggleSetters.AutoFarm(false, true)
-end)
-
-makeButton(Settings, "RESET SPEED", function()
-    CurrentSpeed = CONFIG.Speed
-    SpeedDisplay.Text = "CURRENT SPEED: " .. CurrentSpeed
-    applySpeed()
-end)
-
-makeButton(Settings, "RETURN HOME", function()
-    openPage("HOME")
-end)
-
-makeLabel(Settings, "NIGHTFALL PANEL v3.2")
-makeLabel(Settings, "Research + Machines + Elevator")
-
---========================================================
--- ATUALIZACAO
---========================================================
 
 task.spawn(function()
-    while Screen.Parent do
-        refreshESP()
+    while ScreenGui.Parent do
+        if State.AutoFarm then
+            processObjects(CONFIG.CapsuleTags, "Coletando Capsule")
 
-        local count = 0
-
-        for _, name in ipairs({
-            "PlayerESP",
-            "TwistedESP",
-            "ResearchESP",
-            "MachineESP",
-        }) do
-            if State[name] then
-                count += 1
+            if State.AutoFarm then
+                processObjects(CONFIG.MachineTags, "Fazendo máquinas")
             end
+
+            if State.AutoFarm then
+                processElevator()
+            end
+        else
+            currentFarmStatus = "Desativado"
         end
 
-        HomeESPStatus.Text = "ESP ACTIVE: " .. count .. "/4"
-
-        HomeStatus.Text = State.AutoFarm
-            and "STATUS: AUTO FARM ON"
-            or "STATUS: READY"
-
-        task.wait(1)
+        FarmStatus.Text = "Auto Farm: " .. currentFarmStatus
+        task.wait(CONFIG.FarmDelay)
     end
 end)
 
-for _, tag in ipairs({
-    CONFIG.TwistedTag,
-    CONFIG.ResearchTag,
-    CONFIG.MachineTag,
-}) do
-    CollectionService:GetInstanceRemovedSignal(tag):Connect(function(object)
-        clearESP(object)
-    end)
-end
-
-Players.PlayerAdded:Connect(function()
-    task.wait(1)
-    refreshESP()
-end)
-
-Players.PlayerRemoving:Connect(function()
-    task.wait(0.2)
-    refreshESP()
-end)
-
-openPage("HOME")
-
-print("[NIGHTFALL PANEL v3.2] LOADED")
+print("NIGHTFALL PANEL v3.3 carregado.")
