@@ -1,54 +1,55 @@
 --!strict
 --============================================================
--- NIGHTFALL v2.0 - Arquivo único (LocalScript)
--- UI: estilo caixa de madeira/retrô profissional
--- ESP: Twisted, Máquinas, Players, Cápsulas
--- Auto Farm: via ProximityPrompt real + teleporte local
+-- NIGHTFALL v3.0 - Arquivo único (LocalScript)
+-- UI estilo madeira/pergaminho | ESP: Twisted, Machines, Players, Capsules
+-- Auto Farm: Auto Hide + Item/Machine Aura (Clique Automático) + Teleporte
 --============================================================
-local Players          = game:GetService("Players")
-local RunService       = game:GetService("RunService")
-local TweenService     = game:GetService("TweenService")
-
-local player    = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
+local Players      = game:GetService("Players")
+local player       = Players.LocalPlayer
+local playerGui    = player:WaitForChild("PlayerGui")
 
 --============================================================
--- CONFIGURAÇÃO DE DETECÇÃO (ajuste os nomes se necessário)
+-- CONFIGURAÇÃO DE DETECÇÃO (ajuste se necessário)
 --============================================================
 local SCAN = {
     Twisted = {
-        enabled = true,
-        color   = Color3.fromRGB(255, 80, 80),
-        patterns = { "Twisted" },
+        enabled  = true,
+        color    = Color3.fromRGB(255, 80, 80),
+        patterns = { "Twisted", "NightfallTwisted", "Nightfall_Twisted" },
     },
     Machines = {
-        enabled = true,
-        color   = Color3.fromRGB(255, 200, 0),
+        enabled  = true,
+        color    = Color3.fromRGB(255, 200, 0),
         patterns = { "Machine", "Generator", "Elevator" },
     },
     Players = {
-        enabled = true,
-        color   = Color3.fromRGB(0, 255, 120),
+        enabled  = true,
+        color    = Color3.fromRGB(0, 255, 120),
         patterns = { "Character", "Player" },
     },
     Capsules = {
-        enabled = true,
-        color   = Color3.fromRGB(0, 220, 220),
+        enabled  = true,
+        color    = Color3.fromRGB(0, 220, 220),
         patterns = { "Capsule", "Pod" },
     },
 }
 
 local ESP_CFG   = { interval = 0.25, maxDist = 600 }
-local FARM_CFG  = { interval = 0.4,  maxDist = 800, teleport = true }
+local FARM_CFG  = {
+    interval      = 0.35,
+    maxDist       = 800,
+    teleport      = true,
+    autoHide      = true,   -- oculta o personagem local durante o farm
+    auraClick     = true,   -- clique automático em itens/máquinas
+}
 local SPEED_CFG = { default = 16, min = 8, max = 200 }
 
--- Paleta estilo "caixa de madeira / pergaminho"
+-- Paleta estilo caixa de madeira / pergaminho
 local UI_CFG = {
     woodDark   = Color3.fromRGB(138, 78, 42),
     woodLight  = Color3.fromRGB(190, 120, 70),
     woodEdge   = Color3.fromRGB(90, 48, 24),
     parchment  = Color3.fromRGB(232, 205, 150),
-    parchment2 = Color3.fromRGB(214, 182, 122),
     ink        = Color3.fromRGB(58, 32, 16),
     accent     = Color3.fromRGB(150, 40, 40),
     on         = Color3.fromRGB(60, 150, 70),
@@ -66,13 +67,6 @@ local function matchAny(name, patterns)
         if string.find(name, p, 1, true) then return true end
     end
     return false
-end
-
-local function findPrompt(obj)
-    if not obj then return nil end
-    if obj:IsA("ProximityPrompt") then return obj end
-    local p = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-    return p
 end
 
 local function getRoot()
@@ -201,13 +195,55 @@ function ESP:stop()
 end
 
 --============================================================
--- AUTO FARM (ProximityPrompt real + teleporte local)
+-- AUTO HIDE (oculta o personagem local)
 --============================================================
-local AutoFarm = {}
-AutoFarm.__index = AutoFarm
+local AutoHide = {}
+AutoHide.__index = AutoHide
 
-function AutoFarm.new()
-    local s = setmetatable({}, AutoFarm)
+function AutoHide.new()
+    local s = setmetatable({}, AutoHide)
+    s.enabled = false
+    s.thread  = nil
+    return s
+end
+
+function AutoHide:_apply(hidden)
+    local char = player.Character
+    if not char then return end
+    for _, d in ipairs(char:GetDescendants()) do
+        if d:IsA("BasePart") or d:IsA("Decal") then
+            pcall(function()
+                d.LocalTransparencyModifier = hidden and 1 or 0
+            end)
+        end
+    end
+end
+
+function AutoHide:start()
+    if self.enabled then return end
+    self.enabled = true
+    self.thread = task.spawn(function()
+        while self.enabled do
+            pcall(function() self:_apply(true) end)
+            task.wait(0.15)
+        end
+    end)
+end
+
+function AutoHide:stop()
+    self.enabled = false
+    if self.thread then task.cancel(self.thread); self.thread = nil end
+    pcall(function() self:_apply(false) end)
+end
+
+--============================================================
+-- ITEM & MACHINE AURA (Clique Automático real)
+--============================================================
+local Aura = {}
+Aura.__index = Aura
+
+function Aura.new()
+    local s = setmetatable({}, Aura)
     s.enabled = false
     s.thread  = nil
     s.status  = "inativo"
@@ -215,64 +251,134 @@ function AutoFarm.new()
     return s
 end
 
-function AutoFarm:_findTarget()
+function Aura:_tryInteract(obj)
+    if not obj then return false end
+
+    -- 1) ProximityPrompt (API oficial)
+    local prompt = obj:IsA("ProximityPrompt") and obj
+        or obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if prompt and prompt.Enabled then
+        pcall(function() prompt:FirePrompt() end)
+        return true
+    end
+
+    -- 2) ClickDetector
+    local click = obj:FindFirstChildWhichIsA("ClickDetector", true)
+    if click then
+        pcall(function() fireclickdetector(click) end)
+        return true
+    end
+
+    -- 3) Botão real em GUI de interação (se existir na PlayerGui)
+    local pg = player:FindFirstChild("PlayerGui")
+    if pg then
+        for _, d in ipairs(pg:GetDescendants()) do
+            if d:IsA("TextButton") or d:IsA("ImageButton") then
+                if matchAny(d.Name, { "Collect", "Interact", "Use", "Take", "Pickup" }) then
+                    pcall(function() d:Activate() end)
+                    return true
+                end
+            end
+        end
+    end
+
+    return false
+end
+
+function Aura:_findTargets()
     local root = getRoot()
     local myPos = root and root.Position or Vector3.zero
-    local best, bestD = nil, math.huge
+    local list = {}
     for _, o in ipairs(workspace:GetDescendants()) do
         if o:IsA("Model") or o:IsA("BasePart") then
-            if matchAny(o.Name, SCAN.Machines.patterns)
-                or matchAny(o.Name, SCAN.Capsules.patterns) then
-                local prompt = findPrompt(o)
-                if prompt and prompt.Enabled then
-                    local part = o:IsA("BasePart") and o
-                        or o:FindFirstChildWhichIsA("BasePart", true)
-                    if part then
-                        local d = (part.Position - myPos).Magnitude
-                        if d < bestD and d <= FARM_CFG.maxDist then
-                            bestD = d
-                            best = { obj = o, part = part, prompt = prompt }
-                        end
+            local isItem = matchAny(o.Name, { "Item", "Pickup", "Collectible", "Loot" })
+            local isMachine = matchAny(o.Name, SCAN.Machines.patterns)
+            local isCapsule = matchAny(o.Name, SCAN.Capsules.patterns)
+            if isItem or isMachine or isCapsule then
+                local part = o:IsA("BasePart") and o
+                    or o:FindFirstChildWhichIsA("BasePart", true)
+                if part then
+                    local d = (part.Position - myPos).Magnitude
+                    if d <= FARM_CFG.maxDist then
+                        list[#list + 1] = { obj = o, part = part, dist = d }
                     end
                 end
             end
         end
     end
-    return best
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    return list
 end
 
-function AutoFarm:_loop()
+function Aura:_loop()
     while self.enabled do
         local ok, err = pcall(function()
-            local t = self:_findTarget()
-            if t then
+            local targets = self:_findTargets()
+            local acted = false
+            for _, t in ipairs(targets) do
+                if not self.enabled then break end
                 if FARM_CFG.teleport then
                     teleportTo(t.part.Position)
+                    task.wait(0.1)
+                end
+                if self:_tryInteract(t.obj) then
+                    self.status = "Interagindo: " .. t.obj.Name
+                    acted = true
                     task.wait(0.15)
                 end
-                if t.prompt and t.prompt.Enabled then
-                    pcall(function() t.prompt:FirePrompt() end)
-                end
-                self.status = "Coletando: " .. t.obj.Name
-            else
-                self.status = "Nenhum alvo com prompt disponível"
+            end
+            if not acted then
+                self.status = "Sem alvos interativos próximos"
             end
             if self.onStatus then self.onStatus(self.status) end
         end)
-        if not ok then warn("[NIGHTFALL][Farm] " .. tostring(err)) end
+        if not ok then warn("[NIGHTFALL][Aura] " .. tostring(err)) end
         task.wait(FARM_CFG.interval)
     end
 end
 
-function AutoFarm:start()
+function Aura:start()
     if self.enabled then return end
     self.enabled = true
     self.thread = task.spawn(function() self:_loop() end)
 end
 
-function AutoFarm:stop()
+function Aura:stop()
     self.enabled = false
     if self.thread then task.cancel(self.thread); self.thread = nil end
+    self.status = "inativo"
+    if self.onStatus then self.onStatus(self.status) end
+end
+
+--============================================================
+-- AUTO FARM (controla Auto Hide + Aura + Teleporte)
+--============================================================
+local AutoFarm = {}
+AutoFarm.__index = AutoFarm
+
+function AutoFarm.new(hideMod, auraMod)
+    local s = setmetatable({}, AutoFarm)
+    s.enabled = false
+    s.hide    = hideMod
+    s.aura    = auraMod
+    s.status  = "inativo"
+    s.onStatus = nil
+    return s
+end
+
+function AutoFarm:start()
+    if self.enabled then return end
+    self.enabled = true
+    if FARM_CFG.autoHide then self.hide:start() end
+    if FARM_CFG.auraClick then self.aura:start() end
+    self.status = "Auto Farm ATIVO"
+    if self.onStatus then self.onStatus(self.status) end
+end
+
+function AutoFarm:stop()
+    self.enabled = false
+    self.hide:stop()
+    self.aura:stop()
     self.status = "inativo"
     if self.onStatus then self.onStatus(self.status) end
 end
@@ -334,8 +440,8 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 560, 0, 360)
-main.Position = UDim2.new(0, 20, 0.5, -180)
+main.Size = UDim2.new(0, 560, 0, 380)
+main.Position = UDim2.new(0, 20, 0.5, -190)
 main.BackgroundColor3 = UI_CFG.woodDark
 main.BorderSizePixel = 0
 main.Parent = gui
@@ -356,13 +462,8 @@ titleBar.Position = UDim2.new(0, 8, 0, 8)
 titleBar.BackgroundColor3 = UI_CFG.parchment
 titleBar.BorderSizePixel = 0
 titleBar.Parent = main
-local tCorner = Instance.new("UICorner")
-tCorner.CornerRadius = UDim.new(0, 4)
-tCorner.Parent = titleBar
-local tStroke = Instance.new("UIStroke")
-tStroke.Color = UI_CFG.woodEdge
-tStroke.Thickness = 2
-tStroke.Parent = titleBar
+local tCorner = Instance.new("UICorner"); tCorner.CornerRadius = UDim.new(0, 4); tCorner.Parent = titleBar
+local tStroke = Instance.new("UIStroke"); tStroke.Color = UI_CFG.woodEdge; tStroke.Thickness = 2; tStroke.Parent = titleBar
 
 local titleLbl = Instance.new("TextLabel")
 titleLbl.Size = UDim2.new(1, -60, 1, 0)
@@ -383,13 +484,8 @@ minBtn.TextColor3 = UI_CFG.white
 minBtn.Font = Enum.Font.GothamBold
 minBtn.Text = "—"
 minBtn.Parent = titleBar
-local minCorner = Instance.new("UICorner")
-minCorner.CornerRadius = UDim.new(0, 4)
-minCorner.Parent = minBtn
-local minStroke = Instance.new("UIStroke")
-minStroke.Color = UI_CFG.woodEdge
-minStroke.Thickness = 2
-minStroke.Parent = minBtn
+local minCorner = Instance.new("UICorner"); minCorner.CornerRadius = UDim.new(0, 4); minCorner.Parent = minBtn
+local minStroke = Instance.new("UIStroke"); minStroke.Color = UI_CFG.woodEdge; minStroke.Thickness = 2; minStroke.Parent = minBtn
 
 -- Conteúdo
 local content = Instance.new("Frame")
@@ -398,7 +494,6 @@ content.Position = UDim2.new(0, 8, 0, 46)
 content.BackgroundTransparency = 1
 content.Parent = main
 
--- Abas
 local tabsBar = Instance.new("Frame")
 tabsBar.Size = UDim2.new(1, 0, 0, 30)
 tabsBar.BackgroundTransparency = 1
@@ -410,13 +505,8 @@ pages.BackgroundTransparency = 1
 pages.Parent = content
 
 local function styleParchment(frame)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 6)
-    c.Parent = frame
-    local s = Instance.new("UIStroke")
-    s.Color = UI_CFG.woodEdge
-    s.Thickness = 2
-    s.Parent = frame
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 6); c.Parent = frame
+    local s = Instance.new("UIStroke"); s.Color = UI_CFG.woodEdge; s.Thickness = 2; s.Parent = frame
 end
 
 local function makeTab(text, page)
@@ -447,10 +537,8 @@ local function makePage(name, visible)
     f.Parent = pages
     styleParchment(f)
     local pad = Instance.new("UIPadding")
-    pad.PaddingTop = UDim.new(0, 10)
-    pad.PaddingLeft = UDim.new(0, 12)
-    pad.PaddingRight = UDim.new(0, 12)
-    pad.PaddingBottom = UDim.new(0, 10)
+    pad.PaddingTop = UDim.new(0, 10); pad.PaddingLeft = UDim.new(0, 12)
+    pad.PaddingRight = UDim.new(0, 12); pad.PaddingBottom = UDim.new(0, 10)
     pad.Parent = f
     return f
 end
@@ -467,7 +555,7 @@ local function makeToggle(parent, text, y, initial, onChange)
     lbl.BackgroundTransparency = 1
     lbl.TextColor3 = UI_CFG.ink
     lbl.Font = Enum.Font.GothamBold
-    lbl.TextSize = 15
+    lbl.TextSize = 14
     lbl.Text = text
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = row
@@ -493,12 +581,12 @@ local function makeToggle(parent, text, y, initial, onChange)
     return btn
 end
 
--- Páginas
-local pageMain   = makePage("Principal", true)
-local pageESP    = makePage("ESP", false)
-local pageFarm   = makePage("AutoFarm", false)
-local pageSpeed  = makePage("Speed", false)
-local pageCfg    = makePage("Config", false)
+-- Páginas (sem Skill Check)
+local pageMain  = makePage("Principal", true)
+local pageESP   = makePage("ESP", false)
+local pageFarm  = makePage("AutoFarm", false)
+local pageSpeed = makePage("Speed", false)
+local pageCfg   = makePage("Config", false)
 
 makeTab("Principal", pageMain)
 makeTab("ESP", pageESP)
@@ -506,12 +594,14 @@ makeTab("AutoFarm", pageFarm)
 makeTab("Speed", pageSpeed)
 makeTab("Config", pageCfg)
 
--- Instâncias de módulos
-local esp      = ESP.new()
-local farm     = AutoFarm.new()
-local speed    = Speed.new()
+-- Módulos
+local esp     = ESP.new()
+local autoHide = AutoHide.new()
+local aura    = Aura.new()
+local farm    = AutoFarm.new(autoHide, aura)
+local speed   = Speed.new()
 
---==== Página Principal ====
+--==== Principal ====
 local statusMain = Instance.new("TextLabel")
 statusMain.Size = UDim2.new(1, 0, 0, 22)
 statusMain.BackgroundTransparency = 1
@@ -526,7 +616,7 @@ makeToggle(pageMain, "ESP Geral (Twisted/Machines/Players/Capsules)", 28, false,
     if v then esp:start() else esp:stop() end
 end)
 
-makeToggle(pageMain, "Auto Farm (prompts reais)", 64, false, function(v)
+makeToggle(pageMain, "Auto Farm (Hide + Aura + Teleporte)", 64, false, function(v)
     if v then farm:start() else farm:stop() end
 end)
 
@@ -534,7 +624,7 @@ makeToggle(pageMain, "Speed Ativo", 100, false, function(v)
     if v then speed:enable() else speed:disable() end
 end)
 
---==== Página ESP ====
+--==== ESP ====
 local espCats = { "Twisted", "Machines", "Players", "Capsules" }
 for i, cat in ipairs(espCats) do
     makeToggle(pageESP, cat, (i - 1) * 32, SCAN[cat].enabled, function(v)
@@ -542,9 +632,10 @@ for i, cat in ipairs(espCats) do
     end)
 end
 
---==== Página AutoFarm ====
+--==== AutoFarm ====
 local farmStatus = Instance.new("TextLabel")
-farmStatus.Size = UDim2.new(1, 0, 0, 24)
+farmStatus.Size = UDim2.new(1, 0, 0, 22)
+farmStatus.Position = UDim2.new(0, 0, 0, 0)
 farmStatus.BackgroundTransparency = 1
 farmStatus.TextColor3 = UI_CFG.accent
 farmStatus.Font = Enum.Font.GothamBold
@@ -553,19 +644,25 @@ farmStatus.Text = "Status: inativo"
 farmStatus.TextXAlignment = Enum.TextXAlignment.Left
 farmStatus.Parent = pageFarm
 
-makeToggle(pageFarm, "Ativar Auto Farm", 30, false, function(v)
+makeToggle(pageFarm, "Ativar Auto Farm (Hide + Aura)", 28, false, function(v)
     if v then farm:start() else farm:stop() end
 end)
 
-makeToggle(pageFarm, "Teleporte até alvo", 66, FARM_CFG.teleport, function(v)
+makeToggle(pageFarm, "Auto Hide (personagem invisível local)", 62, FARM_CFG.autoHide, function(v)
+    FARM_CFG.autoHide = v
+end)
+
+makeToggle(pageFarm, "Item & Machine Aura (Clique Automático)", 96, FARM_CFG.auraClick, function(v)
+    FARM_CFG.auraClick = v
+end)
+
+makeToggle(pageFarm, "Teleporte até alvo", 130, FARM_CFG.teleport, function(v)
     FARM_CFG.teleport = v
 end)
 
-farm.onStatus = function(s)
-    farmStatus.Text = "Status: " .. s
-end
+farm.onStatus = function(s) farmStatus.Text = "Status: " .. s end
 
---==== Página Speed ====
+--==== Speed ====
 local speedBox = Instance.new("TextBox")
 speedBox.Size = UDim2.new(0, 90, 0, 28)
 speedBox.Position = UDim2.new(0, 0, 0, 10)
@@ -604,16 +701,16 @@ makeToggle(pageSpeed, "Ativar Speed", 50, false, function(v)
     speedLbl.Text = "Valor atual: " .. tostring(speed.value)
 end)
 
---==== Página Config ====
+--==== Config ====
 local cfgInfo = Instance.new("TextLabel")
-cfgInfo.Size = UDim2.new(1, 0, 0, 60)
+cfgInfo.Size = UDim2.new(1, 0, 0, 90)
 cfgInfo.Position = UDim2.new(0, 0, 0, 10)
 cfgInfo.BackgroundTransparency = 1
 cfgInfo.TextColor3 = UI_CFG.ink
 cfgInfo.Font = Enum.Font.Gotham
 cfgInfo.TextSize = 14
 cfgInfo.TextWrapped = true
-cfgInfo.Text = "Para ajustar nomes de detecção, edite a tabela SCAN no topo do script. O Auto Farm só atua em objetos com ProximityPrompt habilitado."
+cfgInfo.Text = "Ajuste os nomes de detecção na tabela SCAN no topo do script. O Auto Farm aciona interações reais (ProximityPrompt, ClickDetector e botões de coleta) e usa Auto Hide via LocalTransparencyModifier. Skill Check foi removido conforme solicitado."
 cfgInfo.TextXAlignment = Enum.TextXAlignment.Left
 cfgInfo.Parent = pageCfg
 
@@ -624,7 +721,7 @@ minBtn.MouseButton1Click:Connect(function()
     content.Visible = not minimized
     main.Size = minimized
         and UDim2.new(0, 560, 0, 46)
-        or  UDim2.new(0, 560, 0, 360)
+        or  UDim2.new(0, 560, 0, 380)
     minBtn.Text = minimized and "+" or "—"
 end)
 
