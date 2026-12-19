@@ -1,99 +1,91 @@
 --!strict
 --============================================================
--- NIGHTFALL - Arquivo único (LocalScript)
--- Coloque em: StarterPlayer > StarterPlayerScripts
+-- NIGHTFALL v2.0 - Arquivo único (LocalScript)
+-- UI: estilo caixa de madeira/retrô profissional
+-- ESP: Twisted, Máquinas, Players, Cápsulas
+-- Auto Farm: via ProximityPrompt real + teleporte local
 --============================================================
-local Players            = game:GetService("Players")
-local RunService         = game:GetService("RunService")
-local UserInputService   = game:GetService("UserInputService")
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local TweenService     = game:GetService("TweenService")
 
-local player = Players.LocalPlayer
+local player    = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 --============================================================
--- CONFIG (ajuste os nomes aqui para o SEU ambiente privado)
+-- CONFIGURAÇÃO DE DETECÇÃO (ajuste os nomes se necessário)
 --============================================================
 local SCAN = {
-    Players = {
-        enabled = true,
-        color = Color3.fromRGB(0, 255, 120),
-        patterns = { "Character", "Player" },
-    },
-    Toons = {
-        enabled = true,
-        color = Color3.fromRGB(80, 170, 255),
-        patterns = { "Toon", "Dandy" },
-    },
     Twisted = {
         enabled = true,
-        color = Color3.fromRGB(255, 90, 90),
+        color   = Color3.fromRGB(255, 80, 80),
         patterns = { "Twisted" },
-    },
-    NightfallTwisted = {
-        enabled = true,
-        color = Color3.fromRGB(180, 0, 255),
-        patterns = { "NightfallTwisted", "Nightfall_Twisted" },
     },
     Machines = {
         enabled = true,
-        color = Color3.fromRGB(255, 200, 0),
+        color   = Color3.fromRGB(255, 200, 0),
         patterns = { "Machine", "Generator", "Elevator" },
+    },
+    Players = {
+        enabled = true,
+        color   = Color3.fromRGB(0, 255, 120),
+        patterns = { "Character", "Player" },
     },
     Capsules = {
         enabled = true,
-        color = Color3.fromRGB(0, 220, 220),
+        color   = Color3.fromRGB(0, 220, 220),
         patterns = { "Capsule", "Pod" },
     },
-    Research = {
-        enabled = true,
-        color = Color3.fromRGB(160, 255, 60),
-        patterns = { "Research", "Study", "Ichor" },
-    },
 }
 
-local ESP_CFG = {
-    updateInterval = 0.25,
-    maxDistance = 500,
-    showDistance = true,
-    showName = true,
-}
-
-local SKILL_CFG = {
-    containerPatterns = { "SkillCheck", "Skill_Check", "Minigame" },
-    greenPatterns     = { "Green", "Good", "Success" },
-    yellowPatterns    = { "Yellow", "Perfect" },
-    autoClick         = false, -- true = tenta clicar no botão real do minigame
-}
-
+local ESP_CFG   = { interval = 0.25, maxDist = 600 }
+local FARM_CFG  = { interval = 0.4,  maxDist = 800, teleport = true }
 local SPEED_CFG = { default = 16, min = 8, max = 200 }
 
+-- Paleta estilo "caixa de madeira / pergaminho"
 local UI_CFG = {
-    title  = "NIGHTFALL",
-    width  = 420,
-    height = 320,
-    accent = Color3.fromRGB(120, 0, 200),
-    bg     = Color3.fromRGB(18, 18, 22),
-    panel  = Color3.fromRGB(28, 28, 34),
-    text   = Color3.fromRGB(235, 235, 240),
-    muted  = Color3.fromRGB(150, 150, 160),
-    on     = Color3.fromRGB(0, 200, 120),
-    off    = Color3.fromRGB(90, 90, 100),
+    woodDark   = Color3.fromRGB(138, 78, 42),
+    woodLight  = Color3.fromRGB(190, 120, 70),
+    woodEdge   = Color3.fromRGB(90, 48, 24),
+    parchment  = Color3.fromRGB(232, 205, 150),
+    parchment2 = Color3.fromRGB(214, 182, 122),
+    ink        = Color3.fromRGB(58, 32, 16),
+    accent     = Color3.fromRGB(150, 40, 40),
+    on         = Color3.fromRGB(60, 150, 70),
+    off        = Color3.fromRGB(150, 110, 80),
+    white      = Color3.fromRGB(250, 245, 230),
 }
 
 --============================================================
 -- UTIL
 --============================================================
-local function safeDestroy(inst)
-    if inst then
-        pcall(function() inst:Destroy() end)
-    end
-end
+local function safeDestroy(i) if i then pcall(function() i:Destroy() end) end end
 
 local function matchAny(name, patterns)
     for _, p in ipairs(patterns) do
         if string.find(name, p, 1, true) then return true end
     end
     return false
+end
+
+local function findPrompt(obj)
+    if not obj then return nil end
+    if obj:IsA("ProximityPrompt") then return obj end
+    local p = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+    return p
+end
+
+local function getRoot()
+    local char = player.Character
+    return char and (char:FindFirstChild("HumanoidRootPart")
+        or char:FindFirstChildWhichIsA("BasePart"))
+end
+
+local function teleportTo(pos)
+    local root = getRoot()
+    if root then
+        pcall(function() root.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0)) end)
+    end
 end
 
 --============================================================
@@ -103,94 +95,85 @@ local ESP = {}
 ESP.__index = ESP
 
 function ESP.new()
-    local self = setmetatable({}, ESP)
-    self.enabled  = false
-    self.tracked  = {}   -- [Instance] = { gui, label, adornee }
-    self.thread   = nil
-    return self
+    local s = setmetatable({}, ESP)
+    s.enabled = false
+    s.tracked = {}
+    s.thread  = nil
+    return s
 end
 
-function ESP:_categoryOf(obj)
+function ESP:_catOf(obj)
     for cat, cfg in pairs(SCAN) do
         if cfg.enabled and matchAny(obj.Name, cfg.patterns) then
             return cat, cfg
         end
     end
-    return nil
 end
 
-function ESP:_create(target, color)
-    local part = target:IsA("BasePart") and target
-        or target:FindFirstChildWhichIsA("BasePart", true)
+function ESP:_create(obj, color)
+    local part = obj:IsA("BasePart") and obj
+        or obj:FindFirstChildWhichIsA("BasePart", true)
     if not part then return nil end
 
     local bb = Instance.new("BillboardGui")
     bb.Name = "NF_ESP"
-    bb.Size = UDim2.fromOffset(140, 30)
+    bb.Size = UDim2.fromOffset(150, 30)
     bb.StudsOffset = Vector3.new(0, 3, 0)
     bb.AlwaysOnTop = true
     bb.Adornee = part
     bb.Parent = part
 
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.fromScale(1, 1)
-    label.BackgroundTransparency = 1
-    label.TextColor3 = color
-    label.TextStrokeTransparency = 0.5
-    label.Font = Enum.Font.GothamBold
-    label.TextSize = 14
-    label.Text = target.Name
-    label.Parent = bb
-
-    return bb, label, part
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.fromScale(1, 1)
+    lbl.BackgroundTransparency = 1
+    lbl.TextColor3 = color
+    lbl.TextStrokeTransparency = 0.4
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 14
+    lbl.Text = obj.Name
+    lbl.Parent = bb
+    return bb, lbl, part
 end
 
 function ESP:_update()
-    local targets = {}   -- [Instance] = category
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") or obj:IsA("BasePart") then
-            local cat = self:_categoryOf(obj)
-            if cat then targets[obj] = cat end
+    local targets = {}
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("Model") or o:IsA("BasePart") then
+            local cat = self:_catOf(o)
+            if cat then targets[o] = cat end
         end
     end
-
-    local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    local root = getRoot()
     local myPos = root and root.Position or Vector3.zero
 
-    -- remover sumidos / fora de alcance
-    for obj, data in pairs(self.tracked) do
-        local gone = (not obj.Parent) or (not targets[obj])
+    for o, data in pairs(self.tracked) do
+        local gone = (not o.Parent) or (not targets[o])
         if not gone and data.adornee then
-            local d = (data.adornee.Position - myPos).Magnitude
-            if d > ESP_CFG.maxDistance then gone = true end
+            if (data.adornee.Position - myPos).Magnitude > ESP_CFG.maxDist then
+                gone = true
+            end
         end
         if gone then
             safeDestroy(data.gui)
-            self.tracked[obj] = nil
+            self.tracked[o] = nil
         end
     end
 
-    -- criar/atualizar
-    for obj, cat in pairs(targets) do
-        local cfg = SCAN[cat]
-        local part = obj:IsA("BasePart") and obj
-            or obj:FindFirstChildWhichIsA("BasePart", true)
+    for o, cat in pairs(targets) do
+        local part = o:IsA("BasePart") and o
+            or o:FindFirstChildWhichIsA("BasePart", true)
         if part then
-            local dist = (part.Position - myPos).Magnitude
-            if dist <= ESP_CFG.maxDistance then
-                local data = self.tracked[obj]
+            local d = (part.Position - myPos).Magnitude
+            if d <= ESP_CFG.maxDist then
+                local data = self.tracked[o]
                 if not data then
-                    local bb, label, adornee = self:_create(obj, cfg.color)
+                    local bb, lbl, ad = self:_create(o, SCAN[cat].color)
                     if bb then
-                        self.tracked[obj] = { gui = bb, label = label, adornee = adornee }
+                        self.tracked[o] = { gui = bb, label = lbl, adornee = ad }
                     end
                 else
                     if data.label then
-                        local txt = ESP_CFG.showName and obj.Name or cat
-                        if ESP_CFG.showDistance then
-                            txt = txt .. " [" .. math.floor(dist) .. "m]"
-                        end
-                        data.label.Text = txt
+                        data.label.Text = string.format("%s [%dm]", o.Name, math.floor(d))
                     end
                 end
             end
@@ -205,228 +188,107 @@ function ESP:start()
         while self.enabled do
             local ok, err = pcall(function() self:_update() end)
             if not ok then warn("[NIGHTFALL][ESP] " .. tostring(err)) end
-            task.wait(ESP_CFG.updateInterval)
+            task.wait(ESP_CFG.interval)
         end
     end)
 end
 
 function ESP:stop()
     self.enabled = false
-    if self.thread then
-        task.cancel(self.thread)
-        self.thread = nil
-    end
-    for _, data in pairs(self.tracked) do
-        safeDestroy(data.gui)
-    end
+    if self.thread then task.cancel(self.thread); self.thread = nil end
+    for _, d in pairs(self.tracked) do safeDestroy(d.gui) end
     table.clear(self.tracked)
 end
 
 --============================================================
--- RESEARCH (detecção + anti-duplicação + progresso)
+-- AUTO FARM (ProximityPrompt real + teleporte local)
 --============================================================
-local Research = {}
-Research.__index = Research
+local AutoFarm = {}
+AutoFarm.__index = AutoFarm
 
-function Research.new()
-    local self = setmetatable({}, Research)
-    self.list = {}
-    self.collected = {} -- [fullname] = true
-    self.thread = nil
-    return self
+function AutoFarm.new()
+    local s = setmetatable({}, AutoFarm)
+    s.enabled = false
+    s.thread  = nil
+    s.status  = "inativo"
+    s.onStatus = nil
+    return s
 end
 
-function Research:_scan()
-    local out = {}
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if SCAN.Research.enabled and matchAny(obj.Name, SCAN.Research.patterns) then
-            out[#out + 1] = obj
-        end
-    end
-    self.list = out
-    return out
-end
-
-function Research:register(obj)
-    if not obj then return false end
-    local key = obj:GetFullName()
-    if self.collected[key] then return false end
-    self.collected[key] = true
-    return true
-end
-
-function Research:progressOf(obj)
-    if not obj then return nil end
-    local v = obj:FindFirstChild("Progress")
-    if v and v:IsA("ValueBase") then return v.Value end
-    local a = obj:GetAttribute("Progress")
-    if a ~= nil then return a end
-    return nil
-end
-
-function Research:start(onChange)
-    if self.thread then return end
-    self.thread = task.spawn(function()
-        while true do
-            local ok, err = pcall(function()
-                local l = self:_scan()
-                if onChange then onChange(l, #l) end
-            end)
-            if not ok then warn("[NIGHTFALL][Research] " .. tostring(err)) end
-            task.wait(1)
-        end
-    end)
-end
-
-function Research:stop()
-    if self.thread then
-        task.cancel(self.thread)
-        self.thread = nil
-    end
-end
-
---============================================================
--- MACHINES (estado + progresso)
---============================================================
-local Machines = {}
-Machines.__index = Machines
-
-function Machines.new()
-    local self = setmetatable({}, Machines)
-    self.map = {}
-    self.thread = nil
-    return self
-end
-
-function Machines:_scan()
-    local out = {}
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if SCAN.Machines.enabled and matchAny(obj.Name, SCAN.Machines.patterns) then
-            local state = obj:GetAttribute("State")
-            if state == nil then
-                local v = obj:FindFirstChild("State")
-                if v and v:IsA("ValueBase") then state = v.Value end
-            end
-            local prog = obj:GetAttribute("Progress")
-            if prog == nil then
-                local v = obj:FindFirstChild("Progress")
-                if v and v:IsA("ValueBase") then prog = v.Value end
-            end
-            out[obj] = { state = state, progress = prog }
-        end
-    end
-    self.map = out
-    return out
-end
-
-function Machines:start(onChange)
-    if self.thread then return end
-    self.thread = task.spawn(function()
-        while true do
-            local ok, err = pcall(function()
-                local m = self:_scan()
-                if onChange then onChange(m) end
-            end)
-            if not ok then warn("[NIGHTFALL][Machines] " .. tostring(err)) end
-            task.wait(1)
-        end
-    end)
-end
-
-function Machines:stop()
-    if self.thread then
-        task.cancel(self.thread)
-        self.thread = nil
-    end
-end
-
---============================================================
--- SKILL CHECK (detecção + clique opcional; não finge sucesso)
---============================================================
-local SkillCheck = {}
-SkillCheck.__index = SkillCheck
-
-function SkillCheck.new()
-    local self = setmetatable({}, SkillCheck)
-    self.thread = nil
-    self.active = false
-    self.onStatus = nil
-    return self
-end
-
-local function findIn(parent, patterns)
-    for _, d in ipairs(parent:GetDescendants()) do
-        if matchAny(d.Name, patterns) then return d end
-    end
-    return nil
-end
-
-function SkillCheck:_detect()
-    local pg = player:FindFirstChild("PlayerGui")
-    if not pg then return false, nil, nil end
-    local container = findIn(pg, SKILL_CFG.containerPatterns)
-    if not container then return false, nil, nil end
-    local green  = findIn(container, SKILL_CFG.greenPatterns)
-    local yellow = findIn(container, SKILL_CFG.yellowPatterns)
-    return true, green, yellow
-end
-
-function SkillCheck:_tryClick(container)
-    if not SKILL_CFG.autoClick then return end
-    local btn = container:FindFirstChildWhichIsA("TextButton", true)
-        or container:FindFirstChildWhichIsA("ImageButton", true)
-    if btn then
-        pcall(function() btn:Activate() end)
-    end
-end
-
-function SkillCheck:start(onStatus)
-    if self.thread then return end
-    self.onStatus = onStatus
-    self.thread = task.spawn(function()
-        while true do
-            local ok, err = pcall(function()
-                local active, green, yellow = self:_detect()
-                local was = self.active
-                self.active = active
-                if active then
-                    if self.onStatus then
-                        self.onStatus(true, green ~= nil, yellow ~= nil)
+function AutoFarm:_findTarget()
+    local root = getRoot()
+    local myPos = root and root.Position or Vector3.zero
+    local best, bestD = nil, math.huge
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("Model") or o:IsA("BasePart") then
+            if matchAny(o.Name, SCAN.Machines.patterns)
+                or matchAny(o.Name, SCAN.Capsules.patterns) then
+                local prompt = findPrompt(o)
+                if prompt and prompt.Enabled then
+                    local part = o:IsA("BasePart") and o
+                        or o:FindFirstChildWhichIsA("BasePart", true)
+                    if part then
+                        local d = (part.Position - myPos).Magnitude
+                        if d < bestD and d <= FARM_CFG.maxDist then
+                            bestD = d
+                            best = { obj = o, part = part, prompt = prompt }
+                        end
                     end
-                    local pg = player:FindFirstChild("PlayerGui")
-                    local container = pg and findIn(pg, SKILL_CFG.containerPatterns)
-                    if container then self:_tryClick(container) end
-                elseif was then
-                    if self.onStatus then self.onStatus(false, false, false) end
                 end
-            end)
-            if not ok then warn("[NIGHTFALL][SkillCheck] " .. tostring(err)) end
-            task.wait(0.05)
+            end
         end
-    end)
+    end
+    return best
 end
 
-function SkillCheck:stop()
-    if self.thread then
-        task.cancel(self.thread)
-        self.thread = nil
+function AutoFarm:_loop()
+    while self.enabled do
+        local ok, err = pcall(function()
+            local t = self:_findTarget()
+            if t then
+                if FARM_CFG.teleport then
+                    teleportTo(t.part.Position)
+                    task.wait(0.15)
+                end
+                if t.prompt and t.prompt.Enabled then
+                    pcall(function() t.prompt:FirePrompt() end)
+                end
+                self.status = "Coletando: " .. t.obj.Name
+            else
+                self.status = "Nenhum alvo com prompt disponível"
+            end
+            if self.onStatus then self.onStatus(self.status) end
+        end)
+        if not ok then warn("[NIGHTFALL][Farm] " .. tostring(err)) end
+        task.wait(FARM_CFG.interval)
     end
-    self.active = false
-    if self.onStatus then self.onStatus(false, false, false) end
+end
+
+function AutoFarm:start()
+    if self.enabled then return end
+    self.enabled = true
+    self.thread = task.spawn(function() self:_loop() end)
+end
+
+function AutoFarm:stop()
+    self.enabled = false
+    if self.thread then task.cancel(self.thread); self.thread = nil end
+    self.status = "inativo"
+    if self.onStatus then self.onStatus(self.status) end
 end
 
 --============================================================
--- SPEED (WalkSpeed real)
+-- SPEED
 --============================================================
 local Speed = {}
 Speed.__index = Speed
 
 function Speed.new()
-    local self = setmetatable({}, Speed)
-    self.enabled = false
-    self.value = SPEED_CFG.default
-    self.thread = nil
-    return self
+    local s = setmetatable({}, Speed)
+    s.enabled = false
+    s.value = SPEED_CFG.default
+    s.thread = nil
+    return s
 end
 
 function Speed:_apply()
@@ -438,8 +300,7 @@ function Speed:_apply()
 end
 
 function Speed:setValue(v)
-    v = tonumber(v) or SPEED_CFG.default
-    v = math.clamp(v, SPEED_CFG.min, SPEED_CFG.max)
+    v = math.clamp(tonumber(v) or SPEED_CFG.default, SPEED_CFG.min, SPEED_CFG.max)
     self.value = v
     if self.enabled then self:_apply() end
 end
@@ -458,16 +319,13 @@ function Speed:start()
 end
 
 function Speed:stop()
-    if self.thread then
-        task.cancel(self.thread)
-        self.thread = nil
-    end
+    if self.thread then task.cancel(self.thread); self.thread = nil end
     self.enabled = false
     self:_apply()
 end
 
 --============================================================
--- UI (construção programática)
+-- UI ESTILO MADEIRA / PERGAMINHO
 --============================================================
 local gui = Instance.new("ScreenGui")
 gui.Name = "NIGHTFALL_UI"
@@ -476,116 +334,154 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, UI_CFG.width, 0, UI_CFG.height)
-main.Position = UDim2.new(0, 20, 0.5, -UI_CFG.height / 2)
-main.BackgroundColor3 = UI_CFG.bg
+main.Size = UDim2.new(0, 560, 0, 360)
+main.Position = UDim2.new(0, 20, 0.5, -180)
+main.BackgroundColor3 = UI_CFG.woodDark
 main.BorderSizePixel = 0
 main.Parent = gui
 
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 8)
-corner.Parent = main
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = UI_CFG.woodEdge
+mainStroke.Thickness = 4
+mainStroke.Parent = main
 
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 6)
+mainCorner.Parent = main
+
+-- Barra de título
 local titleBar = Instance.new("Frame")
-titleBar.Size = UDim2.new(1, 0, 0, 32)
-titleBar.BackgroundColor3 = UI_CFG.panel
+titleBar.Size = UDim2.new(1, -16, 0, 34)
+titleBar.Position = UDim2.new(0, 8, 0, 8)
+titleBar.BackgroundColor3 = UI_CFG.parchment
 titleBar.BorderSizePixel = 0
 titleBar.Parent = main
-local titleCorner = Instance.new("UICorner")
-titleCorner.CornerRadius = UDim.new(0, 8)
-titleCorner.Parent = titleBar
+local tCorner = Instance.new("UICorner")
+tCorner.CornerRadius = UDim.new(0, 4)
+tCorner.Parent = titleBar
+local tStroke = Instance.new("UIStroke")
+tStroke.Color = UI_CFG.woodEdge
+tStroke.Thickness = 2
+tStroke.Parent = titleBar
 
-local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -60, 1, 0)
-titleLabel.Position = UDim2.new(0, 10, 0, 0)
-titleLabel.BackgroundTransparency = 1
-titleLabel.TextColor3 = UI_CFG.accent
-titleLabel.Font = Enum.Font.GothamBold
-titleLabel.TextSize = 16
-titleLabel.Text = UI_CFG.title
-titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.Parent = titleBar
+local titleLbl = Instance.new("TextLabel")
+titleLbl.Size = UDim2.new(1, -60, 1, 0)
+titleLbl.Position = UDim2.new(0, 12, 0, 0)
+titleLbl.BackgroundTransparency = 1
+titleLbl.TextColor3 = UI_CFG.ink
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextSize = 18
+titleLbl.Text = "NIGHTFALL"
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Parent = titleBar
 
 local minBtn = Instance.new("TextButton")
 minBtn.Size = UDim2.new(0, 28, 0, 24)
-minBtn.Position = UDim2.new(1, -32, 0, 4)
-minBtn.BackgroundColor3 = UI_CFG.bg
-minBtn.TextColor3 = UI_CFG.text
-minBtn.Text = "—"
+minBtn.Position = UDim2.new(1, -34, 0, 5)
+minBtn.BackgroundColor3 = UI_CFG.woodLight
+minBtn.TextColor3 = UI_CFG.white
 minBtn.Font = Enum.Font.GothamBold
+minBtn.Text = "—"
 minBtn.Parent = titleBar
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 4)
+minCorner.Parent = minBtn
+local minStroke = Instance.new("UIStroke")
+minStroke.Color = UI_CFG.woodEdge
+minStroke.Thickness = 2
+minStroke.Parent = minBtn
 
+-- Conteúdo
 local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -12, 1, -44)
-content.Position = UDim2.new(0, 6, 0, 38)
+content.Size = UDim2.new(1, -16, 1, -52)
+content.Position = UDim2.new(0, 8, 0, 46)
 content.BackgroundTransparency = 1
 content.Parent = main
 
-local tabs = Instance.new("Frame")
-tabs.Size = UDim2.new(1, 0, 0, 26)
-tabs.BackgroundTransparency = 1
-tabs.Parent = content
+-- Abas
+local tabsBar = Instance.new("Frame")
+tabsBar.Size = UDim2.new(1, 0, 0, 30)
+tabsBar.BackgroundTransparency = 1
+tabsBar.Parent = content
 
 local pages = Instance.new("Frame")
-pages.Size = UDim2.new(1, 0, 1, -30)
+pages.Size = UDim2.new(1, 0, 1, -34)
 pages.BackgroundTransparency = 1
 pages.Parent = content
 
--- helpers de UI
-local function makeTab(name, page)
+local function styleParchment(frame)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = frame
+    local s = Instance.new("UIStroke")
+    s.Color = UI_CFG.woodEdge
+    s.Thickness = 2
+    s.Parent = frame
+end
+
+local function makeTab(text, page)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.new(0, 84, 1, 0)
-    b.BackgroundColor3 = UI_CFG.panel
-    b.TextColor3 = UI_CFG.text
-    b.Font = Enum.Font.Gotham
-    b.TextSize = 13
-    b.Text = name
-    b.Parent = tabs
+    b.Size = UDim2.new(0, 120, 1, 0)
+    b.BackgroundColor3 = UI_CFG.parchment
+    b.TextColor3 = UI_CFG.ink
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 14
+    b.Text = text
+    b.Parent = tabsBar
+    styleParchment(b)
     b.MouseButton1Click:Connect(function()
         for _, p in ipairs(pages:GetChildren()) do
-            if p:IsA("Frame") then
-                p.Visible = (p == page)
-            end
+            if p:IsA("Frame") then p.Visible = (p == page) end
         end
     end)
+    return b
 end
 
 local function makePage(name, visible)
     local f = Instance.new("Frame")
     f.Name = name
     f.Size = UDim2.fromScale(1, 1)
-    f.BackgroundTransparency = 1
+    f.BackgroundColor3 = UI_CFG.parchment
+    f.BorderSizePixel = 0
     f.Visible = visible
     f.Parent = pages
+    styleParchment(f)
+    local pad = Instance.new("UIPadding")
+    pad.PaddingTop = UDim.new(0, 10)
+    pad.PaddingLeft = UDim.new(0, 12)
+    pad.PaddingRight = UDim.new(0, 12)
+    pad.PaddingBottom = UDim.new(0, 10)
+    pad.Parent = f
     return f
 end
 
 local function makeToggle(parent, text, y, initial, onChange)
     local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 30)
+    row.Size = UDim2.new(1, 0, 0, 32)
     row.Position = UDim2.new(0, 0, 0, y)
     row.BackgroundTransparency = 1
     row.Parent = parent
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(0.7, 0, 1, 0)
+    lbl.Size = UDim2.new(0.72, 0, 1, 0)
     lbl.BackgroundTransparency = 1
-    lbl.TextColor3 = UI_CFG.text
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 14
+    lbl.TextColor3 = UI_CFG.ink
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 15
     lbl.Text = text
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = row
 
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 60, 0, 24)
-    btn.Position = UDim2.new(1, -60, 0, 3)
+    btn.Size = UDim2.new(0, 70, 0, 24)
+    btn.Position = UDim2.new(1, -70, 0, 4)
     btn.BackgroundColor3 = initial and UI_CFG.on or UI_CFG.off
-    btn.TextColor3 = Color3.new(1, 1, 1)
+    btn.TextColor3 = UI_CFG.white
     btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 12
+    btn.TextSize = 13
     btn.Text = initial and "ON" or "OFF"
     btn.Parent = row
+    styleParchment(btn)
 
     local state = initial
     btn.MouseButton1Click:Connect(function()
@@ -597,145 +493,138 @@ local function makeToggle(parent, text, y, initial, onChange)
     return btn
 end
 
--- páginas
-local pageGeral = makePage("Geral", true)
-local pageESP   = makePage("ESP", false)
-local pageSkill = makePage("Skill", false)
-local pageSpeed = makePage("Speed", false)
+-- Páginas
+local pageMain   = makePage("Principal", true)
+local pageESP    = makePage("ESP", false)
+local pageFarm   = makePage("AutoFarm", false)
+local pageSpeed  = makePage("Speed", false)
+local pageCfg    = makePage("Config", false)
 
-makeTab("Geral", pageGeral)
-makeTab("ESP",   pageESP)
-makeTab("Skill", pageSkill)
+makeTab("Principal", pageMain)
+makeTab("ESP", pageESP)
+makeTab("AutoFarm", pageFarm)
 makeTab("Speed", pageSpeed)
+makeTab("Config", pageCfg)
 
--- módulos
+-- Instâncias de módulos
 local esp      = ESP.new()
-local research = Research.new()
-local machines = Machines.new()
-local skill    = SkillCheck.new()
+local farm     = AutoFarm.new()
 local speed    = Speed.new()
 
---==== Página Geral ====
-local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, 0, 0, 24)
-statusLabel.BackgroundTransparency = 1
-statusLabel.TextColor3 = UI_CFG.muted
-statusLabel.Font = Enum.Font.Gotham
-statusLabel.TextSize = 13
-statusLabel.Text = "Aguardando dados..."
-statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-statusLabel.Parent = pageGeral
+--==== Página Principal ====
+local statusMain = Instance.new("TextLabel")
+statusMain.Size = UDim2.new(1, 0, 0, 22)
+statusMain.BackgroundTransparency = 1
+statusMain.TextColor3 = UI_CFG.accent
+statusMain.Font = Enum.Font.GothamBold
+statusMain.TextSize = 14
+statusMain.Text = "Sistema pronto."
+statusMain.TextXAlignment = Enum.TextXAlignment.Left
+statusMain.Parent = pageMain
 
-makeToggle(pageGeral, "ESP Geral", 30, false, function(v)
+makeToggle(pageMain, "ESP Geral (Twisted/Machines/Players/Capsules)", 28, false, function(v)
     if v then esp:start() else esp:stop() end
 end)
 
-makeToggle(pageGeral, "Monitorar Pesquisas", 64, false, function(v)
-    if v then
-        research:start(function(list, count)
-            statusLabel.Text = ("Pesquisas: %d | Coletadas: %d"):format(count, 0)
-        end)
-    else
-        research:stop()
-    end
+makeToggle(pageMain, "Auto Farm (prompts reais)", 64, false, function(v)
+    if v then farm:start() else farm:stop() end
 end)
 
-makeToggle(pageGeral, "Monitorar Máquinas", 98, false, function(v)
-    if v then
-        machines:start(function(map)
-            local n = 0
-            for _ in pairs(map) do n += 1 end
-            statusLabel.Text = ("Máquinas: %d"):format(n)
-        end)
-    else
-        machines:stop()
-    end
+makeToggle(pageMain, "Speed Ativo", 100, false, function(v)
+    if v then speed:enable() else speed:disable() end
 end)
 
 --==== Página ESP ====
-local cats = { "Players","Toons","Twisted","NightfallTwisted","Machines","Capsules","Research" }
-for i, cat in ipairs(cats) do
-    makeToggle(pageESP, cat, (i - 1) * 30, SCAN[cat].enabled, function(v)
+local espCats = { "Twisted", "Machines", "Players", "Capsules" }
+for i, cat in ipairs(espCats) do
+    makeToggle(pageESP, cat, (i - 1) * 32, SCAN[cat].enabled, function(v)
         SCAN[cat].enabled = v
     end)
 end
 
---==== Página Skill ====
-local skillStatus = Instance.new("TextLabel")
-skillStatus.Size = UDim2.new(1, 0, 0, 24)
-skillStatus.BackgroundTransparency = 1
-skillStatus.TextColor3 = UI_CFG.muted
-skillStatus.Font = Enum.Font.Gotham
-skillStatus.TextSize = 13
-skillStatus.Text = "Skill Check: inativo"
-skillStatus.TextXAlignment = Enum.TextXAlignment.Left
-skillStatus.Parent = pageSkill
+--==== Página AutoFarm ====
+local farmStatus = Instance.new("TextLabel")
+farmStatus.Size = UDim2.new(1, 0, 0, 24)
+farmStatus.BackgroundTransparency = 1
+farmStatus.TextColor3 = UI_CFG.accent
+farmStatus.Font = Enum.Font.GothamBold
+farmStatus.TextSize = 14
+farmStatus.Text = "Status: inativo"
+farmStatus.TextXAlignment = Enum.TextXAlignment.Left
+farmStatus.Parent = pageFarm
 
-makeToggle(pageSkill, "Auto Skill Check", 30, false, function(v)
-    if v then
-        skill:start(function(active, hasGreen, hasYellow)
-            if active then
-                skillStatus.Text = ("Skill Check: ATIVO | verde:%s amarelo:%s")
-                    :format(tostring(hasGreen), tostring(hasYellow))
-                skillStatus.TextColor3 = UI_CFG.on
-            else
-                skillStatus.Text = "Skill Check: inativo"
-                skillStatus.TextColor3 = UI_CFG.muted
-            end
-        end)
-    else
-        skill:stop()
-        skillStatus.Text = "Skill Check: inativo"
-        skillStatus.TextColor3 = UI_CFG.muted
-    end
+makeToggle(pageFarm, "Ativar Auto Farm", 30, false, function(v)
+    if v then farm:start() else farm:stop() end
 end)
+
+makeToggle(pageFarm, "Teleporte até alvo", 66, FARM_CFG.teleport, function(v)
+    FARM_CFG.teleport = v
+end)
+
+farm.onStatus = function(s)
+    farmStatus.Text = "Status: " .. s
+end
 
 --==== Página Speed ====
 local speedBox = Instance.new("TextBox")
-speedBox.Size = UDim2.new(0, 80, 0, 26)
-speedBox.Position = UDim2.new(0, 0, 0, 30)
-speedBox.BackgroundColor3 = UI_CFG.panel
-speedBox.TextColor3 = UI_CFG.text
-speedBox.Font = Enum.Font.Gotham
-speedBox.TextSize = 14
+speedBox.Size = UDim2.new(0, 90, 0, 28)
+speedBox.Position = UDim2.new(0, 0, 0, 10)
+speedBox.BackgroundColor3 = UI_CFG.white
+speedBox.TextColor3 = UI_CFG.ink
+speedBox.Font = Enum.Font.GothamBold
+speedBox.TextSize = 15
 speedBox.Text = tostring(SPEED_CFG.default)
 speedBox.Parent = pageSpeed
+styleParchment(speedBox)
 
-local speedLabel = Instance.new("TextLabel")
-speedLabel.Size = UDim2.new(1, -90, 0, 26)
-speedLabel.Position = UDim2.new(0, 90, 0, 30)
-speedLabel.BackgroundTransparency = 1
-speedLabel.TextColor3 = UI_CFG.muted
-speedLabel.Font = Enum.Font.Gotham
-speedLabel.TextSize = 13
-speedLabel.Text = "Valor atual: " .. tostring(SPEED_CFG.default)
-speedLabel.TextXAlignment = Enum.TextXAlignment.Left
-speedLabel.Parent = pageSpeed
+local speedLbl = Instance.new("TextLabel")
+speedLbl.Size = UDim2.new(1, -100, 0, 28)
+speedLbl.Position = UDim2.new(0, 100, 0, 10)
+speedLbl.BackgroundTransparency = 1
+speedLbl.TextColor3 = UI_CFG.ink
+speedLbl.Font = Enum.Font.GothamBold
+speedLbl.TextSize = 14
+speedLbl.Text = "Valor atual: " .. tostring(SPEED_CFG.default)
+speedLbl.TextXAlignment = Enum.TextXAlignment.Left
+speedLbl.Parent = pageSpeed
 
 speedBox.FocusLost:Connect(function()
     local v = tonumber(speedBox.Text)
     if v then
         speed:setValue(v)
         speedBox.Text = tostring(speed.value)
-        speedLabel.Text = "Valor atual: " .. tostring(speed.value)
+        speedLbl.Text = "Valor atual: " .. tostring(speed.value)
     else
         speedBox.Text = tostring(speed.value)
     end
 end)
 
-makeToggle(pageSpeed, "Ativar Speed", 66, false, function(v)
+makeToggle(pageSpeed, "Ativar Speed", 50, false, function(v)
     if v then speed:enable() else speed:disable() end
-    speedLabel.Text = "Valor atual: " .. tostring(speed.value)
+    speedLbl.Text = "Valor atual: " .. tostring(speed.value)
 end)
 
---==== Minimizar ====
+--==== Página Config ====
+local cfgInfo = Instance.new("TextLabel")
+cfgInfo.Size = UDim2.new(1, 0, 0, 60)
+cfgInfo.Position = UDim2.new(0, 0, 0, 10)
+cfgInfo.BackgroundTransparency = 1
+cfgInfo.TextColor3 = UI_CFG.ink
+cfgInfo.Font = Enum.Font.Gotham
+cfgInfo.TextSize = 14
+cfgInfo.TextWrapped = true
+cfgInfo.Text = "Para ajustar nomes de detecção, edite a tabela SCAN no topo do script. O Auto Farm só atua em objetos com ProximityPrompt habilitado."
+cfgInfo.TextXAlignment = Enum.TextXAlignment.Left
+cfgInfo.Parent = pageCfg
+
+-- Minimizar
 local minimized = false
 minBtn.MouseButton1Click:Connect(function()
     minimized = not minimized
     content.Visible = not minimized
     main.Size = minimized
-        and UDim2.new(0, UI_CFG.width, 0, 32)
-        or  UDim2.new(0, UI_CFG.width, 0, UI_CFG.height)
+        and UDim2.new(0, 560, 0, 46)
+        or  UDim2.new(0, 560, 0, 360)
     minBtn.Text = minimized and "+" or "—"
 end)
 
@@ -744,12 +633,9 @@ end)
 --============================================================
 speed:start()
 
--- limpeza
 game:BindToClose(function()
     esp:stop()
-    research:stop()
-    machines:stop()
-    skill:stop()
+    farm:stop()
     speed:stop()
     safeDestroy(gui)
 end)
