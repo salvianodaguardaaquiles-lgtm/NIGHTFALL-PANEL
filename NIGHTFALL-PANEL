@@ -1,70 +1,74 @@
 --!strict
 --=====================================================================
--- NIGHTFALL v4.0  |  Arquivo único  |  UI estilo Rayfield
+-- NIGHTFALL v5.0 | Arquivo único | UI: Rayfield real
+-- ESP: Twisted, Machines, Players, Capsules
+-- Auto Farm: lento + detecção de coleta de cápsulas
 --=====================================================================
-local Players       = game:GetService("Players")
-local TweenService  = game:GetService("TweenService")
-local UserInputSvc  = game:GetService("UserInputService")
+
+--============================================================
+-- 1. CARREGAR RAYFIELD (requer executor)
+--============================================================
+local Rayfield = loadstring(game:HttpGet('https://raw.githubusercontent.com/SiriusSoftwareLtd/Rayfield/main/source'))()
+
+local Players      = game:GetService("Players")
+local RunService   = game:GetService("RunService")
 
 local player    = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
---=====================================================================
--- CONFIG
---=====================================================================
+--============================================================
+-- 2. CONFIGURAÇÃO DE DETECÇÃO
+--============================================================
+-- Ajuste os patterns se os nomes no seu mapa forem diferentes.
+-- No Dandy's World, os nomes típicos são:
+--   Twisted: "Twisted", "Twisted_", "TwistedCharacter"
+--   Machine: "Machine", "Generator", "Extractor"
+--   Capsule: "Capsule", "ResearchCapsule", "Research_Capsule"
+--   Player: "Character" (o modelo do personagem do jogador)
+
 local SCAN = {
     Twisted = {
-        enabled = true,
-        color = Color3.fromRGB(255, 80, 80),
-        patterns = { "Twisted", "NightfallTwisted", "Nightfall_Twisted" },
+        enabled  = true,
+        color    = Color3.fromRGB(255, 80, 80),
+        patterns = { "Twisted", "Twisted_", "TwistedCharacter" },
     },
     Machines = {
-        enabled = true,
-        color = Color3.fromRGB(255, 200, 0),
-        patterns = { "Machine", "Generator", "Elevator" },
+        enabled  = true,
+        color    = Color3.fromRGB(255, 200, 0),
+        patterns = { "Machine", "Generator", "Extractor", "Elevator" },
     },
     Players = {
-        enabled = true,
-        color = Color3.fromRGB(0, 255, 120),
-        patterns = { "Character", "Player" },
+        enabled  = true,
+        color    = Color3.fromRGB(0, 255, 120),
+        patterns = { "Character" },
     },
     Capsules = {
-        enabled = true,
-        color = Color3.fromRGB(0, 220, 220),
-        patterns = { "Capsule", "Pod" },
+        enabled  = true,
+        color    = Color3.fromRGB(0, 220, 220),
+        patterns = { "Capsule", "ResearchCapsule", "Research_Capsule" },
     },
 }
 
-local ESP_CFG  = { interval = 0.25, maxDist = 600 }
-local FARM_CFG = {
-    interval  = 0.35,
-    maxDist   = 800,
-    teleport  = true,
-    autoHide  = true,
-    auraClick = true,
+local ESP_CFG = {
+    interval = 0.3,
+    maxDist  = 500,
 }
+
+-- Auto Farm LENTO (sem spam)
+local FARM_CFG = {
+    interval      = 1.2,    -- segundos entre ciclos (lento de propósito)
+    maxDist       = 600,
+    teleport      = true,
+    autoHide      = true,
+    capsuleOnly   = true,   -- só coleta cápsulas, ignora itens
+    collectDelay  = 0.5,    -- pausa após cada coleta
+}
+
 local SPEED_CFG = { default = 16, min = 8, max = 200 }
 
--- Tema Rayfield-like
-local T = {
-    bg        = Color3.fromRGB(22, 22, 28),
-    sidebar   = Color3.fromRGB(16, 16, 21),
-    header    = Color3.fromRGB(28, 28, 36),
-    accent    = Color3.fromRGB(138, 99, 255),
-    accent2   = Color3.fromRGB(100, 70, 220),
-    text      = Color3.fromRGB(235, 235, 245),
-    muted     = Color3.fromRGB(150, 150, 165),
-    toggleOff = Color3.fromRGB(55, 55, 70),
-    on        = Color3.fromRGB(60, 200, 120),
-    off       = Color3.fromRGB(90, 90, 105),
-    panel     = Color3.fromRGB(32, 32, 42),
-    white     = Color3.fromRGB(255, 255, 255),
-    danger    = Color3.fromRGB(220, 80, 80),
-}
-
---=====================================================================
--- UTIL
---=====================================================================
+--============================================================
+-- 3. UTIL
+--============================================================
 local function sd(i) if i then pcall(function() i:Destroy() end) end end
 
 local function matchAny(name, patterns)
@@ -84,24 +88,9 @@ local function teleportTo(pos)
     if r then pcall(function() r.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0)) end) end
 end
 
-local function make(class, props, parent)
-    local i = Instance.new(class)
-    for k, v in pairs(props or {}) do i[k] = v end
-    if parent then i.Parent = parent end
-    return i
-end
-
-local function corner(inst, r)
-    make("UICorner", { CornerRadius = UDim.new(0, r or 8) }, inst)
-end
-
-local function stroke(inst, color, thick)
-    make("UIStroke", { Color = color or T.accent, Thickness = thick or 1, Transparency = 0.4 }, inst)
-end
-
---=====================================================================
--- ESP
---=====================================================================
+--============================================================
+-- 4. ESP (Twisted, Machines, Players, Capsules)
+--============================================================
 local ESP = {}
 ESP.__index = ESP
 
@@ -115,24 +104,34 @@ end
 
 function ESP:_catOf(o)
     for cat, cfg in pairs(SCAN) do
-        if cfg.enabled and matchAny(o.Name, cfg.patterns) then return cat, cfg end
+        if cfg.enabled and matchAny(o.Name, cfg.patterns) then
+            return cat, cfg
+        end
     end
 end
 
 function ESP:_create(obj, color)
-    local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+    local part = obj:IsA("BasePart") and obj
+        or obj:FindFirstChildWhichIsA("BasePart", true)
     if not part then return nil end
-    local bb = make("BillboardGui", {
-        Name = "NF_ESP", Size = UDim2.fromOffset(150, 30),
-        StudsOffset = Vector3.new(0, 3, 0), AlwaysOnTop = true,
-        Adornee = part, Parent = part,
-    })
-    local lbl = make("TextLabel", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-        TextColor3 = color, TextStrokeTransparency = 0.4,
-        Font = Enum.Font.GothamBold, TextSize = 14,
-        Text = obj.Name, Parent = bb,
-    })
+
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "NF_ESP"
+    bb.Size = UDim2.fromOffset(160, 30)
+    bb.StudsOffset = Vector3.new(0, 3, 0)
+    bb.AlwaysOnTop = true
+    bb.Adornee = part
+    bb.Parent = part
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.fromScale(1, 1)
+    lbl.BackgroundTransparency = 1
+    lbl.TextColor3 = color
+    lbl.TextStrokeTransparency = 0.4
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 14
+    lbl.Text = obj.Name
+    lbl.Parent = bb
     return bb, lbl, part
 end
 
@@ -144,13 +143,17 @@ function ESP:_update()
             if cat then targets[o] = cat end
         end
     end
+
     local root = getRoot()
     local myPos = root and root.Position or Vector3.zero
 
+    -- remover sumidos
     for o, data in pairs(self.tracked) do
         local gone = (not o.Parent) or (not targets[o])
         if not gone and data.adornee then
-            if (data.adornee.Position - myPos).Magnitude > ESP_CFG.maxDist then gone = true end
+            if (data.adornee.Position - myPos).Magnitude > ESP_CFG.maxDist then
+                gone = true
+            end
         end
         if gone then
             sd(data.gui)
@@ -158,15 +161,19 @@ function ESP:_update()
         end
     end
 
+    -- criar/atualizar
     for o, cat in pairs(targets) do
-        local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
+        local part = o:IsA("BasePart") and o
+            or o:FindFirstChildWhichIsA("BasePart", true)
         if part then
             local d = (part.Position - myPos).Magnitude
             if d <= ESP_CFG.maxDist then
                 local data = self.tracked[o]
                 if not data then
                     local bb, lbl, ad = self:_create(o, SCAN[cat].color)
-                    if bb then self.tracked[o] = { gui = bb, label = lbl, adornee = ad } end
+                    if bb then
+                        self.tracked[o] = { gui = bb, label = lbl, adornee = ad }
+                    end
                 elseif data.label then
                     data.label.Text = string.format("%s [%dm]", o.Name, math.floor(d))
                 end
@@ -194,9 +201,9 @@ function ESP:stop()
     table.clear(self.tracked)
 end
 
---=====================================================================
--- AUTO HIDE
---=====================================================================
+--============================================================
+-- 5. AUTO HIDE
+--============================================================
 local AutoHide = {}
 AutoHide.__index = AutoHide
 
@@ -222,7 +229,7 @@ function AutoHide:start()
     self.thread = task.spawn(function()
         while self.enabled do
             pcall(function() self:_apply(true) end)
-            task.wait(0.15)
+            task.wait(0.2)
         end
     end)
 end
@@ -233,27 +240,107 @@ function AutoHide:stop()
     pcall(function() self:_apply(false) end)
 end
 
---=====================================================================
--- AURA (Clique automático real)
---=====================================================================
+--============================================================
+-- 6. SISTEMA DE DETECÇÃO DE COLETA DE CÁPSULAS
+--============================================================
+-- Funcionamento:
+--   1. A cada ciclo, lista todas as cápsulas visíveis no cliente.
+--   2. Compara com a lista anterior.
+--   3. Se uma cápsula que existia antes NÃO existe mais,
+--      e o jogador estava perto dela (ou teleportou até ela),
+--      considera que foi COLETADA.
+--   4. Registra no contador e no log.
+--   5. Ignora itens (não-cápsulas) completamente.
+
+local CapsuleTracker = {}
+CapsuleTracker.__index = CapsuleTracker
+
+function CapsuleTracker.new()
+    local s = setmetatable({}, CapsuleTracker)
+    s.collectedCount = 0
+    s.collectedNames = {}   -- [fullname] = true
+    s.lastSnapshot   = {}   -- [Instance] = { pos = Vector3, name = string }
+    s.onCollected    = nil
+    return s
+end
+
+function CapsuleTracker:_snapshot()
+    local snap = {}
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("Model") or o:IsA("BasePart") then
+            if matchAny(o.Name, SCAN.Capsules.patterns) then
+                local part = o:IsA("BasePart") and o
+                    or o:FindFirstChildWhichIsA("BasePart", true)
+                if part then
+                    snap[o] = { pos = part.Position, name = o.Name }
+                end
+            end
+        end
+    end
+    return snap
+end
+
+function CapsuleTracker:_detectCollect()
+    local current = self:_snapshot()
+    local root = getRoot()
+    local myPos = root and root.Position or Vector3.zero
+
+    -- Verificar cápsulas que sumiram
+    for obj, data in pairs(self.lastSnapshot) do
+        if not current[obj] or not obj.Parent then
+            -- Cápsula desapareceu. Verificar se foi coleta legítima:
+            -- o jogador precisa estar a uma distância razoável do local
+            -- onde a cápsula estava (ou teleportou para perto).
+            local dist = (data.pos - myPos).Magnitude
+            if dist <= 50 then  -- margem de 50 studs
+                local key = data.name .. "@" .. tostring(data.pos)
+                if not self.collectedNames[key] then
+                    self.collectedNames[key] = true
+                    self.collectedCount += 1
+                    if self.onCollected then
+                        self.onCollected(data.name, self.collectedCount)
+                    end
+                end
+            end
+        end
+    end
+
+    self.lastSnapshot = current
+end
+
+function CapsuleTracker:reset()
+    self.collectedCount = 0
+    self.collectedNames = {}
+    self.lastSnapshot = {}
+end
+
+--============================================================
+-- 7. AURA (Clique automático em cápsulas/máquinas)
+--============================================================
 local Aura = {}
 Aura.__index = Aura
 
-function Aura.new()
+function Aura.new(tracker)
     local s = setmetatable({}, Aura)
     s.enabled = false; s.thread = nil
-    s.status = "inativo"; s.onStatus = nil
+    s.tracker = tracker
+    s.status = "inativo"
+    s.onStatus = nil
     return s
 end
 
 function Aura:_tryInteract(obj)
     if not obj then return false end
+
+    -- ProximityPrompt
     local prompt = obj:IsA("ProximityPrompt") and obj
         or obj:FindFirstChildWhichIsA("ProximityPrompt", true)
     if prompt and prompt.Enabled then
         pcall(function() prompt:FirePrompt() end)
         return true
     end
+
+    -- ClickDetector (fallback)
     local click = obj:FindFirstChildWhichIsA("ClickDetector", true)
     if click then
         pcall(function()
@@ -261,16 +348,19 @@ function Aura:_tryInteract(obj)
         end)
         return true
     end
+
+    -- Botões de coleta na PlayerGui (fallback)
     local pg = player:FindFirstChild("PlayerGui")
     if pg then
         for _, d in ipairs(pg:GetDescendants()) do
             if (d:IsA("TextButton") or d:IsA("ImageButton"))
-                and matchAny(d.Name, { "Collect", "Interact", "Use", "Take", "Pickup" }) then
+                and matchAny(d.Name, { "Collect", "Pickup", "Take" }) then
                 pcall(function() d:Activate() end)
                 return true
             end
         end
     end
+
     return false
 end
 
@@ -278,22 +368,30 @@ function Aura:_findTargets()
     local root = getRoot()
     local myPos = root and root.Position or Vector3.zero
     local list = {}
+
     for _, o in ipairs(workspace:GetDescendants()) do
         if o:IsA("Model") or o:IsA("BasePart") then
-            local isItem    = matchAny(o.Name, { "Item", "Pickup", "Collectible", "Loot" })
-            local isMachine = matchAny(o.Name, SCAN.Machines.patterns)
             local isCapsule = matchAny(o.Name, SCAN.Capsules.patterns)
-            if isItem or isMachine or isCapsule then
-                local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
-                if part then
-                    local d = (part.Position - myPos).Magnitude
-                    if d <= FARM_CFG.maxDist then
-                        list[#list + 1] = { obj = o, part = part, dist = d }
-                    end
+            local isMachine = matchAny(o.Name, SCAN.Machines.patterns)
+
+            -- Se capsuleOnly = true, só coleta cápsulas (ignora máquinas)
+            if FARM_CFG.capsuleOnly then
+                if not isCapsule then continue end
+            else
+                if not (isCapsule or isMachine) then continue end
+            end
+
+            local part = o:IsA("BasePart") and o
+                or o:FindFirstChildWhichIsA("BasePart", true)
+            if part then
+                local d = (part.Position - myPos).Magnitude
+                if d <= FARM_CFG.maxDist then
+                    list[#list + 1] = { obj = o, part = part, dist = d, isCapsule = isCapsule }
                 end
             end
         end
     end
+
     table.sort(list, function(a, b) return a.dist < b.dist end)
     return list
 end
@@ -301,21 +399,32 @@ end
 function Aura:_loop()
     while self.enabled do
         local ok, err = pcall(function()
+            -- Atualizar snapshot de cápsulas ANTES de agir
+            self.tracker:_detectCollect()
+
             local targets = self:_findTargets()
             local acted = false
+
             for _, t in ipairs(targets) do
                 if not self.enabled then break end
+
                 if FARM_CFG.teleport then
                     teleportTo(t.part.Position)
-                    task.wait(0.1)
+                    task.wait(FARM_CFG.collectDelay)
                 end
+
                 if self:_tryInteract(t.obj) then
                     self.status = "Interagindo: " .. t.obj.Name
                     acted = true
-                    task.wait(0.15)
+                    task.wait(FARM_CFG.collectDelay)
+                    break  -- um alvo por ciclo (lento e controlado)
                 end
             end
-            if not acted then self.status = "Sem alvos interativos próximos" end
+
+            if not acted then
+                self.status = "Sem alvos próximos"
+            end
+
             if self.onStatus then self.onStatus(self.status) end
         end)
         if not ok then warn("[NIGHTFALL][Aura] " .. tostring(err)) end
@@ -336,15 +445,18 @@ function Aura:stop()
     if self.onStatus then self.onStatus(self.status) end
 end
 
---=====================================================================
--- AUTO FARM (orquestra Hide + Aura)
---=====================================================================
+--============================================================
+-- 8. AUTO FARM (orquestra Hide + Aura + Tracker)
+--============================================================
 local AutoFarm = {}
 AutoFarm.__index = AutoFarm
 
-function AutoFarm.new(hide, aura)
+function AutoFarm.new(hide, aura, tracker)
     local s = setmetatable({}, AutoFarm)
-    s.enabled = false; s.hide = hide; s.aura = aura
+    s.enabled = false
+    s.hide    = hide
+    s.aura    = aura
+    s.tracker = tracker
     s.onStatus = nil
     return s
 end
@@ -352,9 +464,9 @@ end
 function AutoFarm:start()
     if self.enabled then return end
     self.enabled = true
-    if FARM_CFG.autoHide  then self.hide:start() end
-    if FARM_CFG.auraClick then self.aura:start() end
-    if self.onStatus then self.onStatus("Auto Farm ATIVO") end
+    if FARM_CFG.autoHide then self.hide:start() end
+    self.aura:start()
+    if self.onStatus then self.onStatus("Auto Farm ATIVO (lento)") end
 end
 
 function AutoFarm:stop()
@@ -364,9 +476,9 @@ function AutoFarm:stop()
     if self.onStatus then self.onStatus("Auto Farm inativo") end
 end
 
---=====================================================================
--- SPEED
---=====================================================================
+--============================================================
+-- 9. SPEED
+--============================================================
 local Speed = {}
 Speed.__index = Speed
 
@@ -408,374 +520,226 @@ function Speed:stop()
     self.enabled = false; self:_apply()
 end
 
---=====================================================================
--- UI  (Rayfield-like)
---=====================================================================
-local gui = make("ScreenGui", {
-    Name = "NIGHTFALL_UI", ResetOnSpawn = false,
-    ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = playerGui,
+--============================================================
+-- 10. RAYFIELD UI (real)
+--============================================================
+local Window = Rayfield:CreateWindow({
+    Name = "NIGHTFALL",
+    LoadingTitle = "NIGHTFALL v5.0",
+    LoadingSubtitle = "Private Test",
+    ConfigurationSaving = {
+        Enabled = true,
+        FileName = "Nightfall",
+    },
+    KeySystem = false,
 })
-
--- Janela principal
-local window = make("Frame", {
-    Name = "Window",
-    Size = UDim2.new(0, 620, 0, 420),
-    Position = UDim2.new(0.5, -310, 0.5, -210),
-    BackgroundColor3 = T.bg, BorderSizePixel = 0, Parent = gui,
-})
-corner(window, 10)
-stroke(window, T.accent, 2)
-window.Active = true; window.Draggable = true
-
--- Barra de título (fake header, pois Draggable usa frame inteiro)
-local header = make("Frame", {
-    Size = UDim2.new(1, 0, 0, 40), BackgroundColor3 = T.header,
-    BorderSizePixel = 0, Parent = window,
-})
-corner(header, 10)
-
-local title = make("TextLabel", {
-    Size = UDim2.new(1, -80, 1, 0), Position = UDim2.new(0, 16, 0, 0),
-    BackgroundTransparency = 1, Text = "NIGHTFALL",
-    TextColor3 = T.accent, Font = Enum.Font.GothamBold,
-    TextSize = 18, TextXAlignment = Enum.TextXAlignment.Left, Parent = header,
-})
-
-local sub = make("TextLabel", {
-    Size = UDim2.new(1, -80, 1, 0), Position = UDim2.new(0, 120, 0, 0),
-    BackgroundTransparency = 1, Text = "v4.0 • private test",
-    TextColor3 = T.muted, Font = Enum.Font.Gotham, TextSize = 12,
-    TextXAlignment = Enum.TextXAlignment.Left, Parent = header,
-})
-
-local closeBtn = make("TextButton", {
-    Size = UDim2.new(0, 32, 0, 28), Position = UDim2.new(1, -40, 0, 6),
-    BackgroundColor3 = T.danger, TextColor3 = T.white,
-    Text = "X", Font = Enum.Font.GothamBold, TextSize = 14,
-    BorderSizePixel = 0, Parent = header,
-})
-corner(closeBtn, 6)
-closeBtn.MouseButton1Click:Connect(function()
-    window.Visible = false
-end)
-
-local minBtn = make("TextButton", {
-    Size = UDim2.new(0, 32, 0, 28), Position = UDim2.new(1, -78, 0, 6),
-    BackgroundColor3 = T.panel, TextColor3 = T.text,
-    Text = "—", Font = Enum.Font.GothamBold, TextSize = 14,
-    BorderSizePixel = 0, Parent = header,
-})
-corner(minBtn, 6)
-
--- Sidebar
-local sidebar = make("Frame", {
-    Size = UDim2.new(0, 150, 1, -40), Position = UDim2.new(0, 0, 0, 40),
-    BackgroundColor3 = T.sidebar, BorderSizePixel = 0, Parent = window,
-})
-corner(sidebar, 10)
-
--- Conteúdo
-local content = make("Frame", {
-    Size = UDim2.new(1, -150, 1, -40), Position = UDim2.new(0, 150, 0, 40),
-    BackgroundTransparency = 1, Parent = window,
-})
-
-local contentInner = make("Frame", {
-    Size = UDim2.new(1, -20, 1, -20), Position = UDim2.new(0, 10, 0, 10),
-    BackgroundTransparency = 1, Parent = content,
-})
-local layout = make("UIListLayout", {
-    SortOrder = Enum.SortOrder.LayoutOrder,
-    Padding = UDim.new(0, 8), Parent = contentInner,
-})
-
--- Abas
-local pages = {}
-local currentPage
-
-local function makePage(name)
-    local f = make("Frame", {
-        Name = name, Size = UDim2.new(1, 0, 1, 0),
-        BackgroundTransparency = 1, Visible = false, Parent = contentInner,
-    })
-    pages[name] = f
-    return f
-end
-
-local function showPage(name)
-    for n, f in pairs(pages) do f.Visible = (n == name) end
-    currentPage = name
-end
-
-local function makeTabBtn(name, y, onClick)
-    local b = make("TextButton", {
-        Size = UDim2.new(1, -16, 0, 36), Position = UDim2.new(0, 8, 0, y),
-        BackgroundColor3 = T.sidebar, TextColor3 = T.text,
-        Text = name, Font = Enum.Font.GothamBold, TextSize = 13,
-        BorderSizePixel = 0, TextXAlignment = Enum.TextXAlignment.Left,
-        Parent = sidebar,
-    })
-    corner(b, 6)
-    b.MouseButton1Click:Connect(function()
-        for _, c in ipairs(sidebar:GetChildren()) do
-            if c:IsA("TextButton") then c.BackgroundColor3 = T.sidebar end
-        end
-        b.BackgroundColor3 = T.accent
-        onClick()
-    end)
-    return b
-end
-
-local pageMain  = makePage("Principal")
-local pageESP   = makePage("ESP")
-local pageFarm  = makePage("AutoFarm")
-local pageSpeed = makePage("Speed")
-local pageCfg   = makePage("Config")
-
-makeTabBtn("Principal", 10, function() showPage("Principal") end)
-makeTabBtn("ESP",       54, function() showPage("ESP") end)
-makeTabBtn("AutoFarm",  98, function() showPage("AutoFarm") end)
-makeTabBtn("Speed",    142, function() showPage("Speed") end)
-makeTabBtn("Config",   186, function() showPage("Config") end)
-showPage("Principal")
 
 -- Módulos
-local esp      = ESP.new()
-local autoHide = AutoHide.new()
-local aura     = Aura.new()
-local farm     = AutoFarm.new(autoHide, aura)
-local speed    = Speed.new()
+local esp          = ESP.new()
+local autoHide     = AutoHide.new()
+local tracker      = CapsuleTracker.new()
+local aura         = Aura.new(tracker)
+local farm         = AutoFarm.new(autoHide, aura, tracker)
+local speed        = Speed.new()
 
---=====================================================================
--- Componentes (Toggle, Slider, Label, Button)
---=====================================================================
-local function addSection(page, text, y)
-    local lbl = make("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 22), Position = UDim2.new(0, 0, 0, y),
-        BackgroundTransparency = 1, Text = text,
-        TextColor3 = T.accent, Font = Enum.Font.GothamBold,
-        TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, Parent = page,
-    })
-    return lbl
-end
+--============================================================
+-- ABA: PRINCIPAL
+--============================================================
+local TabMain = Window:CreateTab("Principal", 4483362458)
+local SecMain = TabMain:CreateSection("Status")
 
-local function addToggle(page, text, y, initial, onChange)
-    local row = make("Frame", {
-        Size = UDim2.new(1, 0, 0, 34), Position = UDim2.new(0, 0, 0, y),
-        BackgroundColor3 = T.panel, BorderSizePixel = 0, Parent = page,
-    })
-    corner(row, 6)
-    make("TextLabel", {
-        Size = UDim2.new(1, -70, 1, 0), Position = UDim2.new(0, 12, 0, 0),
-        BackgroundTransparency = 1, Text = text,
-        TextColor3 = T.text, Font = Enum.Font.Gotham, TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left, Parent = row,
-    })
-    local track = make("Frame", {
-        Size = UDim2.new(0, 44, 0, 22), Position = UDim2.new(1, -54, 0.5, -11),
-        BackgroundColor3 = initial and T.on or T.toggleOff,
-        BorderSizePixel = 0, Parent = row,
-    })
-    corner(track, 11)
-    local knob = make("Frame", {
-        Size = UDim2.new(0, 18, 0, 18),
-        Position = initial and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 2, 0.5, -9),
-        BackgroundColor3 = T.white, BorderSizePixel = 0, Parent = track,
-    })
-    corner(knob, 9)
-    local state = initial
-    local btn = make("TextButton", {
-        Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
-        Text = "", Parent = row,
-    })
-    btn.MouseButton1Click:Connect(function()
-        state = not state
-        track.BackgroundColor3 = state and T.on or T.toggleOff
-        TweenService:Create(knob, TweenInfo.new(0.15),
-            { Position = state and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 2, 0.5, -9) }
-        ):Play()
-        if onChange then onChange(state) end
-    end)
-    return row
-end
-
-local function addLabel(page, text, y, color)
-    return make("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 22), Position = UDim2.new(0, 0, 0, y),
-        BackgroundTransparency = 1, Text = text,
-        TextColor3 = color or T.muted, Font = Enum.Font.Gotham, TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left, Parent = page,
-    })
-end
-
-local function addSlider(page, text, y, min, max, initial, suffix, onChange)
-    local row = make("Frame", {
-        Size = UDim2.new(1, 0, 0, 56), Position = UDim2.new(0, 0, 0, y),
-        BackgroundColor3 = T.panel, BorderSizePixel = 0, Parent = page,
-    })
-    corner(row, 6)
-    local lbl = make("TextLabel", {
-        Size = UDim2.new(1, -20, 0, 20), Position = UDim2.new(0, 12, 0, 4),
-        BackgroundTransparency = 1, Text = text,
-        TextColor3 = T.text, Font = Enum.Font.Gotham, TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left, Parent = row,
-    })
-    local valLbl = make("TextLabel", {
-        Size = UDim2.new(0, 80, 0, 20), Position = UDim2.new(1, -90, 0, 4),
-        BackgroundTransparency = 1, Text = tostring(initial) .. (suffix or ""),
-        TextColor3 = T.accent, Font = Enum.Font.GothamBold, TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Right, Parent = row,
-    })
-    local bar = make("Frame", {
-        Size = UDim2.new(1, -24, 0, 8), Position = UDim2.new(0, 12, 0, 36),
-        BackgroundColor3 = T.toggleOff, BorderSizePixel = 0, Parent = row,
-    })
-    corner(bar, 4)
-    local fill = make("Frame", {
-        Size = UDim2.new((initial - min) / (max - min), 0, 1, 0),
-        BackgroundColor3 = T.accent, BorderSizePixel = 0, Parent = bar,
-    })
-    corner(fill, 4)
-    local btn = make("TextButton", {
-        Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
-        Text = "", Parent = row,
-    })
-    local dragging = false
-    local function update(x)
-        local rel = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-        local v = math.floor(min + rel * (max - min))
-        fill.Size = UDim2.new(rel, 0, 1, 0)
-        valLbl.Text = tostring(v) .. (suffix or "")
-        if onChange then onChange(v) end
-    end
-    btn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = true; update(input.Position.X)
-        end
-    end)
-    UserInputSvc.InputChanged:Connect(function(input)
-        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-            update(input.Position.X)
-        end
-    end)
-    UserInputSvc.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
-    end)
-    return row
-end
-
-local function addButton(page, text, y, color, onClick)
-    local b = make("TextButton", {
-        Size = UDim2.new(1, 0, 0, 34), Position = UDim2.new(0, 0, 0, y),
-        BackgroundColor3 = color or T.accent, TextColor3 = T.white,
-        Text = text, Font = Enum.Font.GothamBold, TextSize = 13,
-        BorderSizePixel = 0, Parent = page,
-    })
-    corner(b, 6)
-    b.MouseButton1Click:Connect(function()
-        if onClick then onClick() end
-    end)
-    return b
-end
-
---=====================================================================
--- Páginas de conteúdo
---=====================================================================
--- Principal
-addSection(pageMain, "STATUS", 0)
-local statusLbl = addLabel(pageMain, "Sistema pronto.", 26, T.accent)
-addToggle(pageMain, "ESP Geral (Twisted/Machines/Players/Capsules)", 56, false, function(v)
-    if v then esp:start() else esp:stop() end
-end)
-addToggle(pageMain, "Auto Farm (Hide + Aura + Teleporte)", 94, false, function(v)
-    if v then farm:start() else farm:stop() end
-end)
-addToggle(pageMain, "Speed Ativo", 132, false, function(v)
-    if v then speed:enable() else speed:disable() end
-end)
-
--- ESP
-addSection(pageESP, "CATEGORIAS", 0)
-local espCats = { "Twisted", "Machines", "Players", "Capsules" }
-for i, cat in ipairs(espCats) do
-    addToggle(pageESP, cat, 26 + (i - 1) * 38, SCAN[cat].enabled, function(v)
-        SCAN[cat].enabled = v
-    end)
-end
-
--- AutoFarm
-addSection(pageFarm, "AUTO FARM", 0)
-local farmStatus = addLabel(pageFarm, "Status: inativo", 26, T.accent)
-addToggle(pageFarm, "Ativar Auto Farm (Hide + Aura)", 56, false, function(v)
-    if v then farm:start() else farm:stop() end
-end)
-addToggle(pageFarm, "Auto Hide (personagem invisível local)", 94, FARM_CFG.autoHide, function(v)
-    FARM_CFG.autoHide = v
-end)
-addToggle(pageFarm, "Item & Machine Aura (Clique Automático)", 132, FARM_CFG.auraClick, function(v)
-    FARM_CFG.auraClick = v
-end)
-addToggle(pageFarm, "Teleporte até alvo", 170, FARM_CFG.teleport, function(v)
-    FARM_CFG.teleport = v
-end)
-farm.onStatus = function(s) farmStatus.Text = "Status: " .. s end
-aura.onStatus = function(s) farmStatus.Text = "Status: " .. s end
-
--- Speed
-addSection(pageSpeed, "SPEED", 0)
-addSlider(pageSpeed, "WalkSpeed", 30, SPEED_CFG.min, SPEED_CFG.max, SPEED_CFG.default, " studs/s", function(v)
-    speed:setValue(v)
-end)
-addToggle(pageSpeed, "Ativar Speed", 100, false, function(v)
-    if v then speed:enable() else speed:disable() end
-end)
-
--- Config
-addSection(pageCfg, "INFO", 0)
-addLabel(pageCfg, "Ajuste os nomes na tabela SCAN no topo do script.", 28, T.text)
-addLabel(pageCfg, "Auto Farm usa ProximityPrompt/ClickDetector/botões reais.", 52, T.text)
-addLabel(pageCfg, "Auto Hide usa LocalTransparencyModifier.", 76, T.text)
-addLabel(pageCfg, "Skill Check foi removido conforme solicitado.", 100, T.text)
-
--- Botão reabrir quando fechado
-local reopenBtn = make("TextButton", {
-    Size = UDim2.new(0, 120, 0, 34), Position = UDim2.new(0, 20, 0, 20),
-    BackgroundColor3 = T.accent, TextColor3 = T.white,
-    Text = "NIGHTFALL", Font = Enum.Font.GothamBold, TextSize = 13,
-    BorderSizePixel = 0, Parent = gui, Visible = false,
+TabMain:CreateToggle({
+    Name = "ESP Geral (Twisted/Machines/Players/Capsules)",
+    CurrentValue = false,
+    Flag = "ESP_Geral",
+    Callback = function(v)
+        if v then esp:start() else esp:stop() end
+    end,
 })
-corner(reopenBtn, 6)
-reopenBtn.MouseButton1Click:Connect(function()
-    window.Visible = true
-    reopenBtn.Visible = false
-end)
 
-closeBtn.MouseButton1Click:Connect(function()
-    window.Visible = false
-    reopenBtn.Visible = true
-end)
+TabMain:CreateToggle({
+    Name = "Auto Farm (lento + cápsulas)",
+    CurrentValue = false,
+    Flag = "AutoFarm",
+    Callback = function(v)
+        if v then farm:start() else farm:stop() end
+    end,
+})
 
--- Minimizar
-local minimized = false
-minBtn.MouseButton1Click:Connect(function()
-    minimized = not minimized
-    content.Visible = not minimized
-    sidebar.Visible = not minimized
-    window.Size = minimized and UDim2.new(0, 620, 0, 40) or UDim2.new(0, 620, 0, 420)
-    minBtn.Text = minimized and "+" or "—"
-end)
+TabMain:CreateToggle({
+    Name = "Speed Ativo",
+    CurrentValue = false,
+    Flag = "Speed_Ativo",
+    Callback = function(v)
+        if v then speed:enable() else speed:disable() end
+    end,
+})
 
--- Toggle principal reflete estado
--- (mantido simples: o painel não força re-render)
+--============================================================
+-- ABA: ESP
+--============================================================
+local TabESP = Window:CreateTab("ESP", 4483362458)
+local SecESP = TabESP:CreateSection("Categorias")
 
---=====================================================================
--- START
---=====================================================================
+TabESP:CreateToggle({
+    Name = "Twisted",
+    CurrentValue = SCAN.Twisted.enabled,
+    Flag = "ESP_Twisted",
+    Callback = function(v) SCAN.Twisted.enabled = v end,
+})
+
+TabESP:CreateToggle({
+    Name = "Máquinas",
+    CurrentValue = SCAN.Machines.enabled,
+    Flag = "ESP_Machines",
+    Callback = function(v) SCAN.Machines.enabled = v end,
+})
+
+TabESP:CreateToggle({
+    Name = "Players",
+    CurrentValue = SCAN.Players.enabled,
+    Flag = "ESP_Players",
+    Callback = function(v) SCAN.Players.enabled = v end,
+})
+
+TabESP:CreateToggle({
+    Name = "Cápsulas",
+    CurrentValue = SCAN.Capsules.enabled,
+    Flag = "ESP_Capsules",
+    Callback = function(v) SCAN.Capsules.enabled = v end,
+})
+
+--============================================================
+-- ABA: AUTO FARM
+--============================================================
+local TabFarm = Window:CreateTab("AutoFarm", 4483362458)
+local SecFarm = TabFarm:CreateSection("Configurações")
+
+TabFarm:CreateToggle({
+    Name = "Ativar Auto Farm (Hide + Aura)",
+    CurrentValue = false,
+    Flag = "Farm_Ativo",
+    Callback = function(v)
+        if v then farm:start() else farm:stop() end
+    end,
+})
+
+TabFarm:CreateToggle({
+    Name = "Auto Hide (invisível local)",
+    CurrentValue = FARM_CFG.autoHide,
+    Flag = "Farm_Hide",
+    Callback = function(v) FARM_CFG.autoHide = v end,
+})
+
+TabFarm:CreateToggle({
+    Name = "Só coletar Cápsulas (ignorar itens/máquinas)",
+    CurrentValue = FARM_CFG.capsuleOnly,
+    Flag = "Farm_CapsuleOnly",
+    Callback = function(v) FARM_CFG.capsuleOnly = v end,
+})
+
+TabFarm:CreateToggle({
+    Name = "Teleporte até alvo",
+    CurrentValue = FARM_CFG.teleport,
+    Flag = "Farm_Teleport",
+    Callback = function(v) FARM_CFG.teleport = v end,
+})
+
+TabFarm:CreateSlider({
+    Name = "Intervalo entre ciclos (segundos)",
+    Range = {0.5, 3.0},
+    Increment = 0.1,
+    CurrentValue = FARM_CFG.interval,
+    Suffix = "s",
+    Flag = "Farm_Interval",
+    Callback = function(v) FARM_CFG.interval = v end,
+})
+
+TabFarm:CreateSlider({
+    Name = "Pausa após coleta (segundos)",
+    Range = {0.2, 1.5},
+    Increment = 0.1,
+    CurrentValue = FARM_CFG.collectDelay,
+    Suffix = "s",
+    Flag = "Farm_CollectDelay",
+    Callback = function(v) FARM_CFG.collectDelay = v end,
+})
+
+-- Status dinâmico
+local farmStatusLabel = TabFarm:CreateLabel("Status: inativo")
+local capsuleCountLabel = TabFarm:CreateLabel("Cápsulas coletadas: 0")
+
+farm.onStatus = function(s)
+    if farmStatusLabel and farmStatusLabel.Set then
+        farmStatusLabel:Set("Status: " .. s)
+    end
+end
+
+tracker.onCollected = function(name, count)
+    if capsuleCountLabel and capsuleCountLabel.Set then
+        capsuleCountLabel:Set("Cápsulas coletadas: " .. count .. " (última: " .. name .. ")")
+    end
+    Rayfield:Notify({
+        Title = "Cápsula Coletada",
+        Content = name .. " | Total: " .. count,
+        Duration = 3,
+        Image = 4483362458,
+    })
+end
+
+TabFarm:CreateButton({
+    Name = "Resetar contador de cápsulas",
+    Callback = function()
+        tracker:reset()
+        if capsuleCountLabel and capsuleCountLabel.Set then
+            capsuleCountLabel:Set("Cápsulas coletadas: 0")
+        end
+    end,
+})
+
+--============================================================
+-- ABA: SPEED
+--============================================================
+local TabSpeed = Window:CreateTab("Speed", 4483362458)
+local SecSpeed = TabSpeed:CreateSection("WalkSpeed")
+
+TabSpeed:CreateSlider({
+    Name = "Velocidade",
+    Range = {SPEED_CFG.min, SPEED_CFG.max},
+    Increment = 1,
+    CurrentValue = SPEED_CFG.default,
+    Suffix = " studs/s",
+    Flag = "Speed_Value",
+    Callback = function(v) speed:setValue(v) end,
+})
+
+TabSpeed:CreateToggle({
+    Name = "Ativar Speed",
+    CurrentValue = false,
+    Flag = "Speed_Enable",
+    Callback = function(v)
+        if v then speed:enable() else speed:disable() end
+    end,
+})
+
+--============================================================
+-- ABA: CONFIG
+--============================================================
+local TabCfg = Window:CreateTab("Config", 4483362458)
+local SecCfg = TabCfg:CreateSection("Info")
+
+TabCfg:CreateLabel("Ajuste os patterns na tabela SCAN no topo do script se os nomes do seu mapa forem diferentes.")
+TabCfg:CreateLabel("Auto Farm usa ProximityPrompt/ClickDetector/botões reais.")
+TabCfg:CreateLabel("Detecção de cápsulas compara snapshots antes/depois.")
+TabCfg:CreateLabel("Skill Check foi removido conforme solicitado.")
+
+--============================================================
+-- 11. START
+--============================================================
 speed:start()
 
 game:BindToClose(function()
     esp:stop()
     farm:stop()
     speed:stop()
-    sd(gui)
 end)
