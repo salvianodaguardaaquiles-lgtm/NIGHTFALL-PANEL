@@ -1,6 +1,6 @@
 
 --========================================================
--- NIGHTFALL PANEL v3.1
+-- NIGHTFALL PANEL v3.2
 -- Roblox Studio | LocalScript
 --========================================================
 
@@ -13,7 +13,7 @@ local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
 
 --========================================================
--- CONFIGURACAO
+-- CONFIG
 --========================================================
 
 local CONFIG = {
@@ -21,19 +21,18 @@ local CONFIG = {
     MinSpeed = 16,
     MaxSpeed = 100,
 
+    ResearchTag = "Research",
     TwistedTag = "Twisted",
-    ItemTag = "Item",
     MachineTag = "Machine",
 
     ElevatorName = "Elevador",
 
     TeleportHeight = 3,
-    InteractionDistance = 10,
     InteractionDelay = 1,
     MachineWait = 3,
 }
 
-local COLORS = {
+local C = {
     Background = Color3.fromRGB(13, 13, 23),
     Panel = Color3.fromRGB(22, 22, 38),
     Element = Color3.fromRGB(36, 36, 56),
@@ -49,7 +48,7 @@ local COLORS = {
 local State = {
     PlayerESP = false,
     TwistedESP = false,
-    ItemESP = false,
+    ResearchESP = false,
     MachineESP = false,
     AutoFarm = false,
     Speed = false,
@@ -62,10 +61,9 @@ local OriginalSpeed = 16
 local ESPObjects = {}
 local SavedCollisions = {}
 local FarmRunning = false
-local FarmTargetName = "NONE"
 
 --========================================================
--- LIMPAR VERSAO ANTIGA
+-- LIMPAR PAINEL ANTIGO
 --========================================================
 
 local old = PlayerGui:FindFirstChild("NightfallPanel")
@@ -74,24 +72,24 @@ if old then
 end
 
 --========================================================
--- FUNCOES DE INTERFACE
+-- INTERFACE
 --========================================================
 
 local function create(class, properties, parent)
-    local object = Instance.new(class)
+    local obj = Instance.new(class)
 
     for key, value in pairs(properties) do
-        object[key] = value
+        obj[key] = value
     end
 
-    object.Parent = parent
-    return object
+    obj.Parent = parent
+    return obj
 end
 
-local function round(object, radius)
+local function round(obj, radius)
     create("UICorner", {
         CornerRadius = UDim.new(0, radius)
-    }, object)
+    }, obj)
 end
 
 local Screen = create("ScreenGui", {
@@ -106,7 +104,7 @@ local Main = create("Frame", {
     Name = "Main",
     Size = UDim2.fromOffset(580, 420),
     Position = UDim2.new(0.5, -290, 0.5, -210),
-    BackgroundColor3 = COLORS.Background,
+    BackgroundColor3 = C.Background,
     BorderSizePixel = 0,
     ClipsDescendants = true,
 }, Screen)
@@ -114,15 +112,13 @@ local Main = create("Frame", {
 round(Main, 12)
 
 create("UIStroke", {
-    Color = COLORS.Purple,
+    Color = C.Purple,
     Thickness = 2,
 }, Main)
 
--- CABECALHO
-
 local Header = create("Frame", {
     Size = UDim2.new(1, 0, 0, 60),
-    BackgroundColor3 = COLORS.Panel,
+    BackgroundColor3 = C.Panel,
     BorderSizePixel = 0,
 }, Main)
 
@@ -133,7 +129,7 @@ create("TextLabel", {
     Position = UDim2.fromOffset(18, 5),
     BackgroundTransparency = 1,
     Text = "NIGHTFALL PANEL",
-    TextColor3 = COLORS.White,
+    TextColor3 = C.White,
     TextSize = 21,
     Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left,
@@ -143,8 +139,8 @@ create("TextLabel", {
     Size = UDim2.new(1, -100, 0, 17),
     Position = UDim2.fromOffset(19, 35),
     BackgroundTransparency = 1,
-    Text = "ADVANCED GAME CONTROL v3.1",
-    TextColor3 = COLORS.Cyan,
+    Text = "ADVANCED GAME CONTROL v3.2",
+    TextColor3 = C.Cyan,
     TextSize = 9,
     Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left,
@@ -153,9 +149,9 @@ create("TextLabel", {
 local Minimize = create("TextButton", {
     Size = UDim2.fromOffset(36, 32),
     Position = UDim2.new(1, -46, 0, 13),
-    BackgroundColor3 = COLORS.Element,
+    BackgroundColor3 = C.Element,
     Text = "—",
-    TextColor3 = COLORS.White,
+    TextColor3 = C.White,
     TextSize = 19,
     Font = Enum.Font.GothamBold,
 }, Header)
@@ -165,9 +161,9 @@ round(Minimize, 7)
 local Reopen = create("TextButton", {
     Size = UDim2.fromOffset(130, 42),
     Position = UDim2.new(0, 15, 0.5, -21),
-    BackgroundColor3 = COLORS.Purple,
+    BackgroundColor3 = C.Purple,
     Text = "NIGHTFALL",
-    TextColor3 = COLORS.White,
+    TextColor3 = C.White,
     TextSize = 14,
     Font = Enum.Font.GothamBold,
     Visible = false,
@@ -185,7 +181,7 @@ Reopen.MouseButton1Click:Connect(function()
     Reopen.Visible = false
 end)
 
--- ARRASTAR PAINEL
+-- ARRASTAR
 
 local dragging = false
 local dragStart
@@ -224,13 +220,13 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 
 --========================================================
--- SIDEBAR E PAGINAS
+-- PAGINAS
 --========================================================
 
 local Sidebar = create("Frame", {
     Size = UDim2.new(0, 145, 1, -70),
     Position = UDim2.fromOffset(0, 65),
-    BackgroundColor3 = COLORS.Panel,
+    BackgroundColor3 = C.Panel,
     BorderSizePixel = 0,
 }, Main)
 
@@ -262,7 +258,7 @@ local function createPage(name)
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScrollBarThickness = 4,
-        ScrollBarImageColor3 = COLORS.Purple,
+        ScrollBarImageColor3 = C.Purple,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
@@ -291,10 +287,10 @@ local function openPage(name)
 
     for tabName, tab in pairs(Tabs) do
         tab.BackgroundColor3 =
-            tabName == name and COLORS.Purple or COLORS.Element
+            tabName == name and C.Purple or C.Element
 
         tab.TextColor3 =
-            tabName == name and COLORS.White or COLORS.Gray
+            tabName == name and C.White or C.Gray
     end
 end
 
@@ -302,9 +298,9 @@ local function createTab(name, order)
     local tab = create("TextButton", {
         Name = "Tab_" .. name,
         Size = UDim2.new(1, -16, 0, 40),
-        BackgroundColor3 = COLORS.Element,
+        BackgroundColor3 = C.Element,
         Text = name,
-        TextColor3 = COLORS.Gray,
+        TextColor3 = C.Gray,
         TextSize = 11,
         Font = Enum.Font.GothamBold,
         LayoutOrder = order,
@@ -337,7 +333,7 @@ local function makeLabel(parent, text)
         Size = UDim2.new(1, -5, 0, 30),
         BackgroundTransparency = 1,
         Text = text,
-        TextColor3 = COLORS.Cyan,
+        TextColor3 = C.Cyan,
         TextSize = 12,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -348,17 +344,15 @@ end
 local function makeButton(parent, text, callback)
     local button = create("TextButton", {
         Size = UDim2.new(1, -5, 0, 42),
-        BackgroundColor3 = COLORS.Element,
+        BackgroundColor3 = C.Element,
         Text = text,
-        TextColor3 = COLORS.White,
+        TextColor3 = C.White,
         TextSize = 12,
         Font = Enum.Font.GothamBold,
-        AutoButtonColor = true,
     }, parent)
 
     round(button, 8)
     button.MouseButton1Click:Connect(callback)
-
     return button
 end
 
@@ -367,8 +361,8 @@ local function makeToggle(parent, name, callback)
 
     local button = create("TextButton", {
         Size = UDim2.new(1, -5, 0, 42),
-        BackgroundColor3 = COLORS.Red,
-        TextColor3 = COLORS.White,
+        BackgroundColor3 = C.Red,
+        TextColor3 = C.White,
         TextSize = 12,
         Font = Enum.Font.GothamBold,
     }, parent)
@@ -382,7 +376,7 @@ local function makeToggle(parent, name, callback)
             (active and "ON" or "OFF")
 
         button.BackgroundColor3 =
-            active and COLORS.Purple or COLORS.Red
+            active and C.Purple or C.Red
 
         State[name] = active
 
@@ -406,7 +400,6 @@ end
 --========================================================
 
 makeLabel(Home, "WELCOME TO NIGHTFALL")
-
 makeLabel(Home, "Painel de controle da sua experiencia.")
 
 local HomeStatus = makeLabel(Home, "STATUS: READY")
@@ -434,10 +427,6 @@ end)
 --========================================================
 
 local function getTargetPart(target)
-    if not target then
-        return nil
-    end
-
     if target:IsA("BasePart") then
         return target
     end
@@ -477,7 +466,7 @@ local function addESP(target, text, color)
     local highlight = create("Highlight", {
         Adornee = target,
         FillColor = color,
-        OutlineColor = COLORS.White,
+        OutlineColor = C.White,
         FillTransparency = 0.75,
         DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
     }, target)
@@ -513,7 +502,7 @@ local function refreshESP()
     if State.PlayerESP then
         for _, other in ipairs(Players:GetPlayers()) do
             if other ~= Player and other.Character then
-                addESP(other.Character, other.Name, COLORS.Cyan)
+                addESP(other.Character, other.Name, C.Cyan)
             end
         end
     end
@@ -523,19 +512,19 @@ local function refreshESP()
             Tag = CONFIG.TwistedTag,
             StateName = "TwistedESP",
             Text = "TWISTED",
-            Color = COLORS.Red,
+            Color = C.Red,
         },
         {
-            Tag = CONFIG.ItemTag,
-            StateName = "ItemESP",
-            Text = "ITEM",
-            Color = COLORS.Green,
+            Tag = CONFIG.ResearchTag,
+            StateName = "ResearchESP",
+            Text = "RESEARCH",
+            Color = C.Green,
         },
         {
             Tag = CONFIG.MachineTag,
             StateName = "MachineESP",
             Text = "MACHINE",
-            Color = COLORS.Blue,
+            Color = C.Blue,
         },
     }
 
@@ -551,14 +540,13 @@ end
 makeLabel(ESP, "ESP CONTROLS")
 makeToggle(ESP, "PlayerESP", refreshESP)
 makeToggle(ESP, "TwistedESP", refreshESP)
-makeToggle(ESP, "ItemESP", refreshESP)
+makeToggle(ESP, "ResearchESP", refreshESP)
 makeToggle(ESP, "MachineESP", refreshESP)
 
-makeLabel(ESP, "TAGS UTILIZADAS")
-makeLabel(ESP, "Twisted / Item / Machine")
+makeLabel(ESP, "RESEARCH TAG: Research")
 
 --========================================================
--- SPEED
+-- MOVEMENT
 --========================================================
 
 local function getHumanoid()
@@ -649,9 +637,7 @@ Player.CharacterAdded:Connect(function(character)
     end
 end)
 
---========================================================
 -- NOCLIP
---========================================================
 
 local function setNoclip(enabled)
     if not enabled then
@@ -689,7 +675,7 @@ end)
 makeToggle(Movement, "Noclip", setNoclip)
 
 --========================================================
--- AUTO FARM
+-- AUTO FARM - PESQUISAS E MAQUINAS
 --========================================================
 
 makeLabel(Farm, "AUTO FARM CONTROLS")
@@ -713,17 +699,15 @@ local function getPrompt(object)
 end
 
 local function getCompleted(object)
-    local names = {
+    for _, name in ipairs({
         "Completed",
         "IsCompleted",
         "Finished",
         "IsFinished",
-    }
-
-    for _, name in ipairs(names) do
-        local attribute = object:GetAttribute(name)
-
-        if attribute == true then
+        "Collected",
+        "IsCollected",
+    }) do
+        if object:GetAttribute(name) == true then
             return true
         end
 
@@ -739,10 +723,9 @@ end
 
 local function findElevator()
     for _, object in ipairs(workspace:GetDescendants()) do
-        if object.Name == CONFIG.ElevatorName then
-            if object:IsA("Model") or object:IsA("BasePart") then
-                return object
-            end
+        if object.Name == CONFIG.ElevatorName
+        and (object:IsA("Model") or object:IsA("BasePart")) then
+            return object
         end
     end
 
@@ -787,11 +770,9 @@ local function activateE(object)
 
     if (root.Position - part.Position).Magnitude >
         prompt.MaxActivationDistance + 2 then
-
         return false, "MUITO LONGE"
     end
 
-    -- Simula a interacao de teclado E pelo ProximityPrompt.
     local success = pcall(function()
         prompt:InputHoldBegin()
 
@@ -807,7 +788,7 @@ local function activateE(object)
     return success, success and "E ATIVADO" or "ERRO AO INTERAGIR"
 end
 
-local function getTaggedTargets(tag)
+local function getTargets(tag)
     local targets = {}
 
     for _, object in ipairs(CollectionService:GetTagged(tag)) do
@@ -839,45 +820,48 @@ local function findNearest(list)
         end
     end
 
-    return nearest, nearestDistance
+    return nearest
 end
 
-local function processItems()
+-- COLETAR PESQUISAS
+
+local function processResearch()
     local processed = {}
 
     while State.AutoFarm do
         local available = {}
 
-        for _, item in ipairs(getTaggedTargets(CONFIG.ItemTag)) do
-            if not processed[item] then
-                table.insert(available, item)
+        for _, research in ipairs(getTargets(CONFIG.ResearchTag)) do
+            if not processed[research]
+            and not getCompleted(research) then
+                table.insert(available, research)
             end
         end
 
-        local item = findNearest(available)
+        local research = findNearest(available)
 
-        if not item then
+        if not research then
+            FarmStatus.Text = "STATUS: RESEARCH CONCLUIDAS"
             break
         end
 
-        FarmTarget.Text = "TARGET: " .. item.Name
-        FarmStatus.Text = "STATUS: COLLECTING ITEMS"
+        FarmTarget.Text = "TARGET: " .. research.Name
+        FarmStatus.Text = "STATUS: COLLECTING RESEARCH"
 
-        if moveToObject(item) then
-            local success = activateE(item)
+        if moveToObject(research) then
+            local success, message = activateE(research)
 
-            if success then
-                processed[item] = true
-            else
-                processed[item] = true
-            end
-        else
-            processed[item] = true
+            FarmStatus.Text = success
+                and "STATUS: RESEARCH INTERACTED"
+                or "STATUS: " .. message
         end
 
+        processed[research] = true
         task.wait(CONFIG.InteractionDelay)
     end
 end
+
+-- FAZER MAQUINAS
 
 local function processMachines()
     local processed = {}
@@ -885,7 +869,7 @@ local function processMachines()
     while State.AutoFarm do
         local available = {}
 
-        for _, machine in ipairs(getTaggedTargets(CONFIG.MachineTag)) do
+        for _, machine in ipairs(getTargets(CONFIG.MachineTag)) do
             if not processed[machine] and not getCompleted(machine) then
                 table.insert(available, machine)
             end
@@ -894,6 +878,7 @@ local function processMachines()
         local machine = findNearest(available)
 
         if not machine then
+            FarmStatus.Text = "STATUS: MACHINES CONCLUIDAS"
             break
         end
 
@@ -906,21 +891,17 @@ local function processMachines()
             if success then
                 FarmStatus.Text = "STATUS: E ACTIVATED"
                 task.wait(CONFIG.MachineWait)
-
-                if getCompleted(machine) then
-                    FarmStatus.Text = "STATUS: MACHINE COMPLETED"
-                end
             else
                 FarmStatus.Text = "STATUS: " .. message
             end
         end
 
-        -- Evita ficar ativando o mesmo prompt sem parar.
         processed[machine] = true
-
         task.wait(CONFIG.InteractionDelay)
     end
 end
+
+-- ELEVADOR
 
 local function processElevator()
     if not State.AutoFarm then return end
@@ -929,7 +910,6 @@ local function processElevator()
 
     if not elevator then
         FarmStatus.Text = "STATUS: ELEVADOR NAO ENCONTRADO"
-        FarmTarget.Text = "TARGET: NONE"
         return
     end
 
@@ -952,8 +932,8 @@ local function startFarm()
 
     task.spawn(function()
         while State.AutoFarm do
-            FarmStatus.Text = "STATUS: COLLECTING ITEMS"
-            processItems()
+            FarmStatus.Text = "STATUS: COLLECTING RESEARCH"
+            processResearch()
 
             if not State.AutoFarm then break end
 
@@ -963,8 +943,6 @@ local function startFarm()
             if not State.AutoFarm then break end
 
             processElevator()
-
-            if not State.AutoFarm then break end
 
             task.wait(3)
         end
@@ -988,7 +966,7 @@ makeToggle(Farm, "AutoFarm", function(enabled)
     end
 end)
 
-makeLabel(Farm, "AUTO E: ENABLED")
+makeLabel(Farm, "ORDER: RESEARCH > MACHINES > ELEVATOR")
 makeLabel(Farm, "SKILL CHECK: DISABLED")
 
 --========================================================
@@ -1001,7 +979,7 @@ makeButton(Settings, "DISABLE ALL ESP", function()
     for _, name in ipairs({
         "PlayerESP",
         "TwistedESP",
-        "ItemESP",
+        "ResearchESP",
         "MachineESP",
     }) do
         ToggleSetters[name](false, true)
@@ -1029,8 +1007,8 @@ makeButton(Settings, "RETURN HOME", function()
     openPage("HOME")
 end)
 
-makeLabel(Settings, "NIGHTFALL PANEL v3.1")
-makeLabel(Settings, "Roblox Studio - LocalScript")
+makeLabel(Settings, "NIGHTFALL PANEL v3.2")
+makeLabel(Settings, "Research + Machines + Elevator")
 
 --========================================================
 -- ATUALIZACAO
@@ -1045,7 +1023,7 @@ task.spawn(function()
         for _, name in ipairs({
             "PlayerESP",
             "TwistedESP",
-            "ItemESP",
+            "ResearchESP",
             "MachineESP",
         }) do
             if State[name] then
@@ -1063,11 +1041,9 @@ task.spawn(function()
     end
 end)
 
--- Limpar ESP de objetos removidos.
-
 for _, tag in ipairs({
     CONFIG.TwistedTag,
-    CONFIG.ItemTag,
+    CONFIG.ResearchTag,
     CONFIG.MachineTag,
 }) do
     CollectionService:GetInstanceRemovedSignal(tag):Connect(function(object)
@@ -1087,4 +1063,4 @@ end)
 
 openPage("HOME")
 
-print("[NIGHTFALL PANEL v3.1] LOADED")
+print("[NIGHTFALL PANEL v3.2] LOADED")
